@@ -1,4 +1,4 @@
-import { banner, card, fmtDate, fmtTime, h, icon, mount, roleName, skeletonPanel, table } from '../ui.js';
+import { banner, card, fmtDate, fmtTime, h, icon, mount, noRegionNotice, roleName, skeletonPanel, table } from '../ui.js';
 import { fetchRepSimReport } from '../data.js';
 import { deleteScan, fetchScans, fetchUsers } from '../data.js';
 import { filterScans } from '../filters.js';
@@ -288,6 +288,7 @@ export async function renderRecords(root, { profile, go }) {
       h(
         'div',
         {},
+        noRegionNotice(profile),
         h(
           'div',
           { class: 'page-head' },

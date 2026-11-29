@@ -255,3 +255,25 @@ export function metaGrid(pairs) {
 export function field(text, input, hint) {
   return h('label', { class: 'field' }, h('span', {}, text), input, hint ? h('span', { class: 'cell-sub', style: { fontWeight: '400' } }, hint) : null);
 }
+
+/**
+ * A supervisor without a region sees empty lists everywhere, which looks like a
+ * broken page. Say what is actually wrong instead.
+ */
+export function noRegionNotice(profile) {
+  if (profile?.role !== 'supervisor' || profile?.region_id) return null;
+  return banner(
+    'error',
+    h(
+      'div',
+      {},
+      h('strong', {}, 'Your account has no region assigned.'),
+      h(
+        'div',
+        { style: { marginTop: '4px', fontSize: '12.5px' } },
+        'A supervisor can only see the region on their profile. Ask an administrator ' +
+          'to set it in Users & Team — until then every list here will be empty.',
+      ),
+    ),
+  );
+}

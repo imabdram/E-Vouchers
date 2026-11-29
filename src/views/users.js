@@ -1,4 +1,4 @@
-import { avatar, banner, h, icon, mount, pill, roleName, rolePill, skeletonPanel, switchToggle, table } from '../ui.js';
+import { avatar, banner, h, icon, mount, noRegionNotice, pill, roleName, rolePill, skeletonPanel, switchToggle, table } from '../ui.js';
 import { callAdmin } from '../supabase.js';
 import { filterUsers } from '../filters.js';
 import { fetchTree, fetchUsers, updateUser } from '../data.js';
@@ -191,6 +191,7 @@ export async function renderUsers(root, { profile }) {
       h(
         'div',
         {},
+        noRegionNotice(profile),
         h(
           'div',
           { class: 'page-head' },
