@@ -629,6 +629,16 @@ function openCreateUser({ tree, users, viewer, onDone }) {
           event.preventDefault();
           submit.disabled = true;
           status.replaceChildren(h('p', { class: 'muted' }, 'Creating account…'));
+          // A sales rep works under a team leader; without one, assignment and
+          // reporting break, so refuse here rather than store an orphan.
+          if (role.value === 'sales_rep' && !leader.value) {
+            status.replaceChildren(
+              banner('error', 'Choose the team leader this sales rep works under.'),
+            );
+            submit.disabled = false;
+            return;
+          }
+
           try {
             // One call creates both the auth user and the public.users row.
             // It runs with the service role, so it does NOT sign the new user

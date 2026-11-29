@@ -243,13 +243,31 @@ r = await readJson(await call(handler, { action: 'create-user', username: 'ali',
 ok('rejects a non-existent outlet', r.status === 400, JSON.stringify(r.body));
 
 r = await readJson(await call(handler,
-  { action: 'create-user', username: 'Ali.REP', password: 'Rep1Pass!', role: 'sales_rep', outlet_id: 'outlet-bosaso', full_name: 'Ali Rep' }, asAdmin));
+  { action: 'create-user', username: 'lead.one', password: 'Lead1Pass!', role: 'team_leader',
+    outlet_id: 'outlet-bosaso', full_name: 'Lead One' }, asAdmin));
+ok('creates a team leader', r.status === 200 && r.body.user?.role === 'team_leader', JSON.stringify(r.body));
+const LEADER_ID = r.body.user?.id;
+
+r = await readJson(await call(handler,
+  { action: 'create-user', username: 'no.leader', password: 'Rep1Pass!', role: 'sales_rep',
+    outlet_id: 'outlet-bosaso', full_name: 'No Leader' }, asAdmin));
+ok('refuses a sales rep with no team leader',
+   r.status === 400 && r.body.code === 'team_leader_required', JSON.stringify(r.body));
+
+r = await readJson(await call(handler,
+  { action: 'create-user', username: 'bad.leader', password: 'Rep1Pass!', role: 'sales_rep',
+    outlet_id: 'outlet-bosaso', team_leader_id: 'nope' }, asAdmin));
+ok('refuses a leader that does not exist', r.status === 400, JSON.stringify(r.body));
+
+r = await readJson(await call(handler,
+  { action: 'create-user', username: 'Ali.REP', password: 'Rep1Pass!', role: 'sales_rep', outlet_id: 'outlet-bosaso',
+    full_name: 'Ali Rep', team_leader_id: LEADER_ID }, asAdmin));
 ok('creates a sales rep', r.status === 200 && r.body.user?.role === 'sales_rep', JSON.stringify(r.body));
 ok('the username is lowercased', r.body.user?.username === 'ali.rep', r.body.user?.username);
 const REP_ID = r.body.user.id;
 
 const before = db.authUsers.length;
-r = await readJson(await call(handler, { action: 'create-user', username: 'ALI.REP', password: 'Rep1Pass!' }, asAdmin));
+r = await readJson(await call(handler, { action: 'create-user', username: 'ALI.REP', password: 'Rep1Pass!', role: 'sales_rep', outlet_id: 'outlet-bosaso', team_leader_id: LEADER_ID }, asAdmin));
 ok('a duplicate username gets a clear code', r.status === 409 && r.body.code === 'username_taken', JSON.stringify(r.body));
 ok('a refused duplicate leaves no orphaned auth user', db.authUsers.length === before, `${before} -> ${db.authUsers.length}`);
 
@@ -328,28 +346,28 @@ let boot = await readJson(await call(handler,
 ok('scoped: admin bootstrapped for the scope tests', boot.body.ok === true, JSON.stringify(boot.body));
 
 const BOSS = 'boss@sim.local';
-const mk = async (username, role, outlet) => {
+const mk = async (username, role, outlet, leader = null) => {
   const r = await readJson(await call(handler,
-    { action: 'create-user', username, password: 'Pass1234!', role, outlet_id: outlet },
+    { action: 'create-user', username, password: 'Pass1234!', role, outlet_id: outlet, team_leader_id: leader },
     { Authorization: `Bearer ${BOSS}` }));
   return r.body?.user?.id;
 };
 const leaderId = await mk('lead1', 'team_leader', 'outlet-bosaso');
 // Same zone, DIFFERENT outlet: a team leader must be refused, a supervisor
 // must be allowed. That pair is what proves the two scopes are distinct.
-const farId = await mk('farrep', 'sales_rep', 'outlet-galkacyo');
+const farId = await mk('farrep', 'sales_rep', 'outlet-galkacyo', leaderId);
 ok('scoped: admin created a team leader and a far-outlet rep',
    !!leaderId && !!farId, `${leaderId} / ${farId}`);
 
 db.authUsers.push({ id: 'auth-lead1', email: 'lead1@sim.local', password: 'Pass1234!', banned: false });
 
-const CREATE_SAME = { action: 'create-user', username: 'repa', password: 'Pass1234!', role: 'sales_rep', outlet_id: 'outlet-bosaso' };
+const CREATE_SAME = { action: 'create-user', username: 'repa', password: 'Pass1234!', role: 'sales_rep', outlet_id: 'outlet-bosaso', team_leader_id: leaderId };
 let r2 = await readJson(await call(handler, CREATE_SAME, { Authorization: 'Bearer lead1@sim.local' }));
 ok('scoped: a team leader creates a rep in their own outlet', r2.status === 200, JSON.stringify(r2.body));
 const repInOutlet = r2.body?.user?.id;
 
 r2 = await readJson(await call(handler,
-  { action: 'create-user', username: 'other', password: 'Pass1234!', role: 'sales_rep', outlet_id: 'outlet-far' },
+  { action: 'create-user', username: 'other', password: 'Pass1234!', role: 'sales_rep', outlet_id: 'outlet-far', team_leader_id: leaderId },
   { Authorization: 'Bearer lead1@sim.local' }));
 ok('scoped: a team leader cannot create in another outlet',
    r2.status === 403, JSON.stringify(r2.body));
@@ -412,14 +430,14 @@ const bariLeader = r2.body?.user?.id;
 
 r2 = await readJson(await call(handler,
   { action: 'create-user', username: 'mudug_rep', password: 'Pass1234!', role: 'sales_rep',
-    outlet_id: 'outlet-galkacyo' },
+    outlet_id: 'outlet-galkacyo', team_leader_id: LEADER_ID },
   { Authorization: 'Bearer bari@sim.local' }));
 ok('region: a supervisor cannot create in another region (same zone)',
    r2.status === 403, JSON.stringify(r2.body));
 
 r2 = await readJson(await call(handler,
   { action: 'create-user', username: 'sool_rep', password: 'Pass1234!', role: 'sales_rep',
-    outlet_id: 'outlet-far' },
+    outlet_id: 'outlet-far', team_leader_id: LEADER_ID },
   { Authorization: 'Bearer bari@sim.local' }));
 ok('region: a supervisor cannot create in another zone',
    r2.status === 403, JSON.stringify(r2.body));

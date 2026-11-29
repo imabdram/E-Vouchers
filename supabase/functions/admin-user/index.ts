@@ -357,9 +357,26 @@ async function handleCreateUser(body: any, caller: any): Promise<Response> {
     }
   }
 
+  // A sales rep must sit under a team leader.
+  if (role === 'sales_rep' && !body.team_leader_id) {
+    return fail('A sales rep needs a team leader.', 400, 'team_leader_required');
+  }
+
   // A team leader may only have themselves as the leader.
   let teamLeaderId: string | null = (body.team_leader_id as string) || null;
   if (caller.role === 'team_leader') teamLeaderId = caller.id;
+
+  if (teamLeaderId) {
+    const { data: leaderRow } = await admin
+      .from('users')
+      .select('id, role, active')
+      .eq('id', teamLeaderId)
+      .maybeSingle();
+    if (!leaderRow || leaderRow.role !== 'team_leader' || leaderRow.active === false) {
+      return fail('That team leader does not exist or is not active.', 400, 'bad_team_leader');
+    }
+  }
+
 
   const { data: created, error: createError } = await admin.auth.admin.createUser({
     email: emailFor(username),
