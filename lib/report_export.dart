@@ -41,8 +41,7 @@ xls.CellStyle get _moneyStyle => xls.CellStyle(
 
 /// Builds the monthly workbook and returns the file path.
 ///
-/// Three sheets: Summary, Daily and Transactions. No customer sheet - the app
-/// only reports received e-vouchers.
+/// Sheets: Summary, Daily, Senders and Transactions.
 Future<String> writeMonthWorkbook({
   required int year,
   required int month,
@@ -56,6 +55,7 @@ Future<String> writeMonthWorkbook({
   final excel = xls.Excel.createExcel();
   final summary = excel['Summary'];
   final daily = excel['Daily'];
+  final senders = excel['Senders'];
   final list = excel['Transactions'];
 
   void width(xls.Sheet sheet, List<double> widths) {
@@ -98,6 +98,7 @@ Future<String> writeMonthWorkbook({
 
   summaryRow('Total amount', xls.DoubleCellValue(report.total), money: true);
   summaryRow('Vouchers', xls.IntCellValue(report.count));
+  summaryRow('Senders', xls.IntCellValue(report.senders.length));
   summaryRow('Imported from statement', xls.IntCellValue(imported));
   summaryRow('Average per day', xls.DoubleCellValue(report.averagePerDay),
       money: true);
@@ -130,6 +131,22 @@ Future<String> writeMonthWorkbook({
     daily
         .cell(xls.CellIndex.indexByColumnRow(columnIndex: c, rowIndex: totalRow))
         .cellStyle = xls.CellStyle(bold: true, fontSize: 11);
+  }
+
+  // ----- Senders -----------------------------------------------------------
+  width(senders, [6, 24, 18, 12, 14, 10]);
+  header(senders, ['#', 'Sender', 'Number', 'Vouchers', 'Amount', 'Share']);
+  for (var i = 0; i < report.senders.length; i++) {
+    final s = report.senders[i];
+    senders.appendRow([
+      xls.IntCellValue(i + 1),
+      xls.TextCellValue(s.label),
+      xls.TextCellValue(s.number),
+      xls.IntCellValue(s.count),
+      xls.DoubleCellValue(s.total),
+      xls.TextCellValue(
+          report.total == 0 ? '0%' : '${(s.total / report.total * 100).round()}%'),
+    ]);
   }
 
   // ----- Transactions ------------------------------------------------------

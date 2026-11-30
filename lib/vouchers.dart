@@ -524,6 +524,9 @@ class MonthReport {
   final Map<int, double> byDay;
   final Map<int, int> byDayCount;
 
+  /// Who the vouchers came from, biggest sender first.
+  final List<SenderStat> senders;
+
   const MonthReport({
     required this.year,
     required this.month,
@@ -531,6 +534,7 @@ class MonthReport {
     required this.count,
     required this.byDay,
     required this.byDayCount,
+    this.senders = const [],
   });
 
   int get days => daysInMonth(year, month);
@@ -568,7 +572,82 @@ MonthReport buildMonthReport(Iterable<Voucher> all, int year, int month) {
     count: vouchers.length,
     byDay: byDay,
     byDayCount: byDayCount,
+    senders: buildSenderStats(vouchers),
   );
+}
+
+/// One sender's contributions in a period: how much they sent and how often.
+class SenderStat {
+  final String number;
+  final String name;
+  final int count;
+  final double total;
+  final DateTime lastAt;
+
+  const SenderStat({
+    required this.number,
+    required this.name,
+    required this.count,
+    required this.total,
+    required this.lastAt,
+  });
+
+  /// Sender labels are lowercase handles such as "mfsuser" or "hodan.ali".
+  /// Shown capitalised at the start of a name: "Mfsuser".
+  String get label {
+    if (name.isNotEmpty) {
+      return name[0].toUpperCase() + name.substring(1);
+    }
+    return number.isNotEmpty ? number : 'Unknown sender';
+  }
+
+  /// Two letters for the avatar, falling back to the last digits of a number.
+  String get initials {
+    final words = label.split(RegExp(r'[\s._-]+')).where((w) => w.isNotEmpty).toList();
+    if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+    if (words.length == 1 && words[0].length >= 2 && int.tryParse(words[0]) == null) {
+      return words[0].substring(0, 2).toUpperCase();
+    }
+    final digits = number.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length >= 2) return digits.substring(digits.length - 2);
+    return '?';
+  }
+
+  String get key => number.isEmpty ? name : number;
+}
+
+/// Groups vouchers by the sender written inside the SMS ("from ... - name").
+/// Sorted by amount, biggest first.
+List<SenderStat> buildSenderStats(Iterable<Voucher> vouchers) {
+  final grouped = <String, List<Voucher>>{};
+  for (final v in vouchers) {
+    final key = v.customer.isNotEmpty
+        ? v.customer
+        : (v.customerName.isNotEmpty ? v.customerName : 'unknown');
+    grouped.putIfAbsent(key, () => []).add(v);
+  }
+
+  final stats = <SenderStat>[];
+  grouped.forEach((key, list) {
+    var total = 0.0;
+    var last = list.first.receivedAt;
+    for (final v in list) {
+      total += v.amount;
+      if (v.receivedAt.isAfter(last)) last = v.receivedAt;
+    }
+    // The newest message wins for the display name.
+    final newest = list.reduce((a, b) => b.receivedAt.isAfter(a.receivedAt) ? b : a);
+    stats.add(SenderStat(
+      number: key == 'unknown' ? '' : newest.customer,
+      name: newest.customerName,
+      count: list.length,
+      total: total,
+      lastAt: last,
+    ));
+  });
+
+  stats.sort((a, b) => b.total.compareTo(a.total));
+  return stats;
 }
 
 // =============================================================================

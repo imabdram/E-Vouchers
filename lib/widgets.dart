@@ -247,6 +247,139 @@ class Pill extends StatelessWidget {
   }
 }
 
+/// One sender in the monthly report: the name written inside the SMS, how many
+/// vouchers they sent and how much that came to.
+class SenderRow extends StatelessWidget {
+  const SenderRow({
+    super.key,
+    required this.stat,
+    required this.monthTotal,
+    this.padding = const EdgeInsets.fromLTRB(16, 12, 16, 12),
+  });
+
+  final SenderStat stat;
+  final double monthTotal;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final share = monthTotal == 0 ? 0.0 : stat.total / monthTotal;
+    final percent = (share * 100).round();
+    final color = avatarColor(stat.key);
+
+    return Padding(
+      padding: padding,
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: .12),
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              stat.initials,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  stat.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        stat.number,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.caption,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${stat.count} voucher${stat.count == 1 ? '' : 's'}',
+                      maxLines: 1,
+                      style: AppText.caption,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: share.clamp(0, 1),
+                    minHeight: 4,
+                    backgroundColor: AppColors.line,
+                    valueColor: AlwaysStoppedAnimation<Color>(color),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                money(stat.total),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                '$percent%',
+                style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+const List<Color> _avatarColors = [
+  Color(0xFFE11929),
+  Color(0xFF0E8A62),
+  Color(0xFF5B53C8),
+  Color(0xFFB57A14),
+  Color(0xFF1D6FB8),
+  Color(0xFFA0456B),
+  Color(0xFF3D7A5C),
+  Color(0xFF8A5A2B),
+];
+
+Color avatarColor(String key) {
+  if (key.isEmpty) return _avatarColors[0];
+  var hash = 0;
+  for (final code in key.codeUnits) {
+    hash = (hash * 31 + code) & 0x7fffffff;
+  }
+  return _avatarColors[hash % _avatarColors.length];
+}
+
 class VoucherRow extends StatelessWidget {
   const VoucherRow({
     super.key,
@@ -262,7 +395,7 @@ class VoucherRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final subtitle =
-        showDate ? '${formatDate(voucher.receivedAt)} Â· ${formatTime(voucher.receivedAt)}'
+        showDate ? '${formatDate(voucher.receivedAt)} - ${formatTime(voucher.receivedAt)}'
             : formatTime(voucher.receivedAt);
 
     return InkWell(

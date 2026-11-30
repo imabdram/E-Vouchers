@@ -30,8 +30,8 @@ AppState buildState() {
         messageId: '2',
         amount: 10,
         receivedAt: today.add(const Duration(hours: 12)),
-        customer: '252710000040',
-        customerName: 'mfsuser',
+        customer: '252610000001',
+        customerName: 'hodan.ali',
         transactionId: 'R2',
       ),
       Voucher(
@@ -99,11 +99,19 @@ void main() {
     expect(find.text('Transactions'), findsOneWidget);
   });
 
-  testWidgets('monthly report renders totals and chart', (tester) async {
+  testWidgets('monthly report renders totals, chart and senders', (tester) async {
     await pumpScreen(tester, MonthlyReportScreen(state: buildState()));
     expect(find.text('MONTHLY REPORT'), findsOneWidget);
     expect(find.text('Daily earnings'), findsOneWidget);
-    expect(find.textContaining('customer'), findsNothing);
+    // Senders replace the old daily breakdown list.
+    await tester.scrollUntilVisible(find.text('Senders'), 400);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -260));
+    await tester.pumpAndSettle();
+    expect(find.text('Senders'), findsOneWidget);
+    expect(find.textContaining('Mfsuser'), findsWidgets);
+    expect(find.textContaining('Hodan.ali'), findsWidgets);
+    expect(find.textContaining('Daily breakdown'), findsNothing);
   });
 
   testWidgets('history lists all vouchers with You', (tester) async {

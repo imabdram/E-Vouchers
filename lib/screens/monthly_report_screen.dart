@@ -65,9 +65,6 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
   Widget build(BuildContext context) {
     final report = widget.state.reportFor(_month.year, _month.month);
     final selectedAmount = report.byDay[_selectedDay] ?? 0;
-    final day = DateTime(_month.year, _month.month, _selectedDay);
-    final transactions = widget.state.vouchersOn(day)
-      ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
@@ -198,7 +195,7 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '${transactions.length} voucher${transactions.length == 1 ? '' : 's'}',
+                          '${report.byDayCount[_selectedDay] ?? 0} voucher${(report.byDayCount[_selectedDay] ?? 0) == 1 ? '' : 's'}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppText.caption,
@@ -223,25 +220,27 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
         const SizedBox(height: 22),
 
         SectionHeader(
-          title: 'Daily breakdown',
-          caption: '$_selectedDay ${monthLabel(_month.month)} · '
-              '${transactions.length} transaction${transactions.length == 1 ? '' : 's'}',
+          title: 'Senders',
+          caption: 'Who sent vouchers this month',
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: CardSurface(
             padding: EdgeInsets.zero,
-            child: transactions.isEmpty
+            child: report.senders.isEmpty
                 ? const EmptyState(
-                    icon: Icons.event_busy_outlined,
-                    title: 'Nothing on this day',
-                    message: 'Tap another bar in the chart above.',
+                    icon: Icons.inbox_outlined,
+                    title: 'No senders this month',
+                    message: 'No vouchers were received in this month.',
                   )
                 : Column(
                     children: [
-                      for (var i = 0; i < transactions.length; i++) ...[
+                      for (var i = 0; i < report.senders.length; i++) ...[
                         if (i > 0) const Divider(height: 1),
-                        VoucherRow(voucher: transactions[i]),
+                        SenderRow(
+                          stat: report.senders[i],
+                          monthTotal: report.total,
+                        ),
                       ],
                     ],
                   ),
@@ -269,7 +268,7 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 20),
           child: Text(
-            'Summary, Daily and Transactions sheets.',
+            'Summary, Daily and Senders sheets.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 11, color: AppColors.muted),
           ),

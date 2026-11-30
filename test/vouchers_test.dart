@@ -90,8 +90,7 @@ void main() {
     });
   });
 
-  group('month report', () {
-    List<Voucher> build() => [
+  group('month report', () {    List<Voucher> build() => [
           parseVoucherMessage(sample1, messageId: 'a')!,
           parseVoucherMessage(sample2, messageId: 'b')!,
           parseVoucherMessage(otherCustomer, messageId: 'c')!,
@@ -124,6 +123,19 @@ void main() {
       expect(r.total, 0);
       expect(r.count, 0);
       expect(r.averagePerDay, 0);
+    });
+
+    test('senders are grouped and sorted by amount', () {
+      final r = buildMonthReport(build(), 2026, 11);
+      expect(r.senders.length, 2);
+      // mfsuser sent 6 + 10, hodan.ali sent 5
+      expect(r.senders.first.number, '252710000040');
+      expect(r.senders.first.total, 16.0);
+      expect(r.senders.first.count, 2);
+      expect(r.senders.first.label, 'Mfsuser');
+      expect(r.senders.last.number, '252611111111');
+      expect(r.senders.last.total, 5.0);
+      expect(r.senders.last.label, 'Hodan.ali');
     });
   });
 
