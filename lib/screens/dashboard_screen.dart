@@ -1,21 +1,25 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
+import '../goal.dart';
 import '../state.dart';
 import '../vouchers.dart';
 import '../widgets.dart';
+import 'goal_card.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
     required this.state,
+    required this.goal,
     required this.onOpenMonthly,
-    required this.onOpenHistory,
+    required this.onOpenMenu,
   });
 
   final AppState state;
+  final GoalController goal;
   final VoidCallback onOpenMonthly;
-  final VoidCallback onOpenHistory;
+  final VoidCallback onOpenMenu;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -23,6 +27,14 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   late int _selectedDay = DateTime.now().day;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.goal.loaded) {
+      widget.goal.load();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,9 +55,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
             eyebrow: 'E-vouchers',
             title: 'Your e-vouchers',
             subtitle: 'Received from the 913 SMS on this phone',
-            trailing: _RefreshButton(
-              busy: state.loading || state.syncing,
-              onTap: () => state.refresh(),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _IconButton(
+                  busy: state.loading || state.syncing,
+                  icon: Icons.refresh_rounded,
+                  tooltip: 'Refresh',
+                  onTap: () => state.refresh(),
+                ),
+                const SizedBox(width: 8),
+                _IconButton(
+                  icon: Icons.menu_rounded,
+                  tooltip: 'Menu',
+                  onTap: widget.onOpenMenu,
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 18),
@@ -72,29 +97,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Expanded(
-                  child: StatCard(
-                    label: 'Today',
-                    value: money(state.todayTotal),
-                    caption:
-                        '${state.todayCount} voucher${state.todayCount == 1 ? '' : 's'}',
-                    icon: Icons.today_rounded,
-                    color: AppColors.brand,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: StatCard(
-                    label: 'This month',
-                    value: '${month.count}',
-                    caption: '${money(month.total)} received',
-                    icon: Icons.receipt_long_outlined,
-                    color: AppColors.green,
-                  ),
-                ),
-              ],
+            child: AnimatedBuilder(
+              animation: widget.goal,
+              builder: (context, _) => GoalCard(
+                goal: widget.goal,
+                monthTotal: month.total,
+                monthLabelText: monthLabel(now.month),
+              ),
             ),
           ),
           const SizedBox(height: 22),
@@ -184,8 +193,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           SectionHeader(
             title: 'Recent',
-            actionLabel: 'See history',
-            onAction: widget.onOpenHistory,
+            actionLabel: 'Monthly report',
+            onAction: widget.onOpenMonthly,
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -219,11 +228,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 }
 
-class _RefreshButton extends StatelessWidget {
-  const _RefreshButton({required this.busy, required this.onTap});
+class _IconButton extends StatelessWidget {
+  const _IconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.busy = false,
+  });
 
-  final bool busy;
+  final IconData icon;
+  final String tooltip;
   final VoidCallback onTap;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -233,24 +249,27 @@ class _RefreshButton extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: busy ? null : onTap,
-        child: Container(
-          width: 46,
-          height: 46,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.line),
+        child: Tooltip(
+          message: tooltip,
+          child: Container(
+            width: 46,
+            height: 46,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.line),
+            ),
+            child: busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.brand,
+                    ),
+                  )
+                : Icon(icon, color: AppColors.ink, size: 21),
           ),
-          child: busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.brand,
-                  ),
-                )
-              : const Icon(Icons.refresh_rounded, color: AppColors.ink, size: 21),
         ),
       ),
     );
@@ -276,7 +295,7 @@ class _HeroCard extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.ink.withValues(alpha: .18),
+            color: AppColors.brand.withValues(alpha: .22),
             blurRadius: 26,
             offset: const Offset(0, 14),
           ),
@@ -286,14 +305,14 @@ class _HeroCard extends StatelessWidget {
       child: Stack(
         children: [
           Positioned(
-            right: -46,
-            top: -56,
-            child: _glow(170, AppColors.brand.withValues(alpha: .38)),
+            right: -60,
+            top: -70,
+            child: _glow(200, Colors.white.withValues(alpha: .10)),
           ),
           Positioned(
-            right: 34,
-            bottom: -70,
-            child: _glow(140, Colors.white.withValues(alpha: .05)),
+            right: 60,
+            bottom: -90,
+            child: _glow(170, AppColors.brandDark.withValues(alpha: .45)),
           ),
           Padding(
             padding: const EdgeInsets.all(20),
@@ -305,7 +324,7 @@ class _HeroCard extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: .12),
+                        color: Colors.white.withValues(alpha: .18),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: const Text(
@@ -314,7 +333,7 @@ class _HeroCard extends StatelessWidget {
                           fontSize: 9.5,
                           letterSpacing: 1.2,
                           fontWeight: FontWeight.w800,
-                          color: Colors.white70,
+                          color: Colors.white,
                         ),
                       ),
                     ),
@@ -323,49 +342,93 @@ class _HeroCard extends StatelessWidget {
                       '${monthLabel(now.month)} ${now.year}',
                       style: const TextStyle(
                         fontSize: 11.5,
-                        color: Colors.white54,
+                        color: Colors.white70,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     const Spacer(),
                     const Icon(Icons.trending_up_rounded,
-                        color: Colors.white38, size: 18),
+                        color: Colors.white54, size: 18),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
                     money(month.total),
                     style: const TextStyle(
-                      fontSize: 42,
+                      fontSize: 48,
                       height: 1,
-                      letterSpacing: -1.2,
+                      letterSpacing: -1.4,
                       fontWeight: FontWeight.w800,
                       color: Colors.white,
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  '${month.count} voucher${month.count == 1 ? '' : 's'} · '
-                  '${state.todayCount} today',
-                  style: const TextStyle(fontSize: 12, color: Colors.white60),
-                ),
                 const SizedBox(height: 18),
-                Container(height: 1, color: Colors.white.withValues(alpha: .1)),
+                Container(height: 1, color: Colors.white.withValues(alpha: .22)),
                 const SizedBox(height: 14),
                 Row(
                   children: [
-                    _HeroMetric(label: 'TODAY', value: money(state.todayTotal)),
-                    _divider(),
-                    _HeroMetric(
-                      label: 'AVG / VOUCHER',
-                      value: money(month.averagePerVoucher),
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'TODAY',
+                            style: TextStyle(
+                              fontSize: 9,
+                              letterSpacing: .9,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white70,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            money(state.todayTotal),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 24,
+                              height: 1,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     _divider(),
-                    _HeroMetric(label: 'AVG / DAY', value: money(month.averagePerDay)),
+                    Expanded(
+                      flex: 2,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'AVG / DAY',
+                            style: TextStyle(
+                              fontSize: 9,
+                              letterSpacing: .9,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white70,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            money(month.averagePerDay),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -378,9 +441,9 @@ class _HeroCard extends StatelessWidget {
 
   Widget _divider() => Container(
         width: 1,
-        height: 32,
-        margin: const EdgeInsets.symmetric(horizontal: 12),
-        color: Colors.white.withValues(alpha: .1),
+        height: 44,
+        margin: const EdgeInsets.symmetric(horizontal: 14),
+        color: Colors.white.withValues(alpha: .22),
       );
 
   Widget _glow(double size, Color color) => Container(
@@ -388,44 +451,6 @@ class _HeroCard extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       );
-}
-
-class _HeroMetric extends StatelessWidget {
-  const _HeroMetric({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 8.5,
-              letterSpacing: .8,
-              fontWeight: FontWeight.w700,
-              color: Colors.white38,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _PermissionCard extends StatelessWidget {
@@ -518,8 +543,8 @@ class _ScanFooter extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '${state.lastSync.read} messages scanned · '
-                  '${state.lastSync.parsed} vouchers found · checked $time',
+                  '${state.lastSync.read} messages scanned Â· '
+                  '${state.lastSync.parsed} vouchers found Â· checked $time',
                   style: const TextStyle(fontSize: 11, color: AppColors.muted),
                 ),
               ),

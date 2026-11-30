@@ -4,12 +4,12 @@ import 'package:flutter/services.dart';
 import 'api.dart';
 import 'app_theme.dart';
 import 'change_password_screen.dart';
+import 'goal.dart';
 import 'login_screen.dart';
+import 'screens/app_menu_drawer.dart';
 import 'screens/daily_report_screen.dart';
 import 'screens/dashboard_screen.dart';
-import 'screens/history_screen.dart';
 import 'screens/monthly_report_screen.dart';
-import 'screens/settings_screen.dart';
 import 'session.dart';
 import 'state.dart';
 
@@ -128,23 +128,35 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final AppState _state;
+  late final GoalController _goal;
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
   int _tab = 0;
+
+  /// The app now has three sections; History and Settings moved out.
+  static const _tabs = [
+    (Icons.home_rounded, Icons.home_outlined, 'Home'),
+    (Icons.calendar_today_rounded, Icons.calendar_today_outlined, 'Daily'),
+    (Icons.insights_rounded, Icons.insights_outlined, 'Monthly'),
+  ];
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final userId = widget.offline ? 'local' : widget.session!.user!.id;
     _state = AppState(
-      userId: widget.offline ? 'local' : widget.session!.user!.id,
+      userId: userId,
       api: widget.session?.api,
       offline: widget.offline,
     )..refresh();
+    _goal = GoalController(userId: userId)..load();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _state.dispose();
+    _goal.dispose();
     super.dispose();
   }
 
@@ -161,7 +173,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       animation: _state,
       builder: (context, _) {
         return Scaffold(
+          key: _scaffoldKey,
           backgroundColor: AppColors.bg,
+          drawer: AppMenuDrawer(
+            session: widget.session,
+            offline: widget.offline,
+          ),
+          drawerEnableOpenDragGesture: false,
           body: SafeArea(
             bottom: false,
             child: IndexedStack(
@@ -169,21 +187,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               children: [
                 DashboardScreen(
                   state: _state,
+                  goal: _goal,
                   onOpenMonthly: () => setState(() => _tab = 2),
-                  onOpenHistory: () => setState(() => _tab = 3),
+                  onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
                 ),
                 DailyReportScreen(state: _state),
                 MonthlyReportScreen(state: _state),
-                HistoryScreen(state: _state),
-                SettingsScreen(
-                  state: _state,
-                  session: widget.session,
-                  offline: widget.offline,
-                ),
               ],
             ),
           ),
           bottomNavigationBar: _BottomBar(
+            items: _tabs,
             current: _tab,
             onChanged: (index) => setState(() => _tab = index),
           ),
@@ -194,18 +208,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 }
 
 class _BottomBar extends StatelessWidget {
-  const _BottomBar({required this.current, required this.onChanged});
+  const _BottomBar({
+    required this.items,
+    required this.current,
+    required this.onChanged,
+  });
 
+  final List<(IconData, IconData, String)> items;
   final int current;
   final ValueChanged<int> onChanged;
-
-  static const _items = [
-    (Icons.home_rounded, Icons.home_outlined, 'Home'),
-    (Icons.calendar_today_rounded, Icons.calendar_today_outlined, 'Daily'),
-    (Icons.insights_rounded, Icons.insights_outlined, 'Monthly'),
-    (Icons.history_rounded, Icons.history_toggle_off, 'History'),
-    (Icons.settings_rounded, Icons.settings_outlined, 'Settings'),
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -220,11 +231,11 @@ class _BottomBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(10, 7, 10, 6),
           child: Row(
             children: [
-              for (var i = 0; i < _items.length; i++)
+              for (var i = 0; i < items.length; i++)
                 Expanded(
                   child: _NavItem(
-                    label: _items[i].$3,
-                    icon: current == i ? _items[i].$1 : _items[i].$2,
+                    label: items[i].$3,
+                    icon: current == i ? items[i].$1 : items[i].$2,
                     selected: current == i,
                     onTap: () => onChanged(i),
                   ),

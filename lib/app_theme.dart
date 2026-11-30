@@ -13,6 +13,7 @@ class AppColors {
   static const brand = Color(0xFFE11929);
   static const brandDark = Color(0xFFB00F1D);
   static const brandSoft = Color(0xFFFDE8EA);
+  static const brandSoftDarker = Color(0xFFF6C9CE);
 
   static const green = Color(0xFF0E8A62);
   static const greenSoft = Color(0xFFE3F4EC);
@@ -23,8 +24,8 @@ class AppColors {
   static const violet = Color(0xFF5B53C8);
   static const violetSoft = Color(0xFFEDECFB);
 
-  static const heroStart = Color(0xFF1B2B44);
-  static const heroEnd = Color(0xFF0E1A2A);
+  static const heroStart = Color(0xFFD81E2C);
+  static const heroEnd = Color(0xFF9C1220);
 }
 
 ThemeData buildAppTheme() {

@@ -246,33 +246,7 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
                   ),
           ),
         ),
-        const SizedBox(height: 18),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: FilledButton.icon(
-            onPressed: _exporting ? null : _export,
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.ink,
-              foregroundColor: Colors.white,
-              minimumSize: const Size.fromHeight(52),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            ),
-            icon: const Icon(Icons.download_rounded, size: 19),
-            label: Text(
-              _exporting ? 'Preparing…' : 'Export & share Excel',
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Text(
-            'Summary, Daily and Senders sheets.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 11, color: AppColors.muted),
-          ),
-        ),
+        const SizedBox(height: 12),
       ],
     );
   }

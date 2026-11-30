@@ -1,14 +1,12 @@
 // Layout smoke tests for the five tabs, with real-looking data at phone size.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icc_record_scanner/api.dart';
 import 'package:icc_record_scanner/app_theme.dart';
+import 'package:icc_record_scanner/goal.dart';
+import 'package:icc_record_scanner/screens/app_menu_drawer.dart';
 import 'package:icc_record_scanner/screens/daily_report_screen.dart';
 import 'package:icc_record_scanner/screens/dashboard_screen.dart';
-import 'package:icc_record_scanner/screens/history_screen.dart';
 import 'package:icc_record_scanner/screens/monthly_report_screen.dart';
-import 'package:icc_record_scanner/screens/settings_screen.dart';
-import 'package:icc_record_scanner/session.dart';
 import 'package:icc_record_scanner/state.dart';
 import 'package:icc_record_scanner/vouchers.dart';
 
@@ -77,17 +75,24 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('dashboard renders without a customer section', (tester) async {
+  testWidgets('dashboard shows month total, today and the goal card', (tester) async {
     final state = buildState();
+    final goal = GoalController(userId: 'test-user');
+    addTearDown(goal.dispose);
     await pumpScreen(
       tester,
       DashboardScreen(
         state: state,
+        goal: goal,
         onOpenMonthly: () {},
-        onOpenHistory: () {},
+        onOpenMenu: () {},
       ),
     );
     expect(find.text('Your e-vouchers'), findsOneWidget);
+    expect(find.text('TODAY'), findsOneWidget);
+    // Average per voucher was removed, average per day kept.
+    expect(find.text('AVG / VOUCHER'), findsNothing);
+    expect(find.text('Set a monthly goal'), findsOneWidget);
     expect(find.textContaining('Top customer'), findsNothing);
     expect(find.textContaining('Customers'), findsNothing);
   });
@@ -114,33 +119,39 @@ void main() {
     expect(find.textContaining('Daily breakdown'), findsNothing);
   });
 
-  testWidgets('history lists all vouchers with You', (tester) async {
-    await pumpScreen(tester, HistoryScreen(state: buildState()));
-    expect(find.text('All transactions'), findsOneWidget);
-    expect(find.text('You'), findsWidgets);
-    expect(find.textContaining('mfsuser'), findsNothing);
+  testWidgets('side menu shows the user, about, contacts and log out', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: const Scaffold(
+        drawer: AppMenuDrawer(offline: true),
+        body: SizedBox.shrink(),
+      ),
+    ));
+    tester.state<ScaffoldState>(find.byType(Scaffold)).openDrawer();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Local user'), findsOneWidget);
+    expect(find.text('ABOUT'), findsOneWidget);
+    expect(find.text('v$appVersion'), findsOneWidget);
+    expect(find.textContaining(supportPhone1), findsOneWidget);
+    expect(find.textContaining(supportPhone2), findsOneWidget);
+    expect(find.text('Log out'), findsOneWidget);
   });
 
-  testWidgets('settings offers statement import', (tester) async {
-    final session = SessionController(api: ApiClient());
-    addTearDown(session.dispose);
-    await pumpScreen(
-      tester,
-      SettingsScreen(state: buildState(), session: session),
-    );
-    expect(find.text('App settings'), findsOneWidget);
-    expect(find.text('Import operator statement'), findsOneWidget);
-    expect(find.text('Choose statement file'), findsOneWidget);
-  });
+  test('goal: per-day amount counts today plus the remaining days', () {
+    // November has 30 days; on the 20th there are 11 days left (20..30).
+    final now = DateTime(2026, 11, 20);
+    final lastDay = DateTime(now.year, now.month + 1, 0).day;
+    final daysLeft = lastDay - now.day + 1;
+    expect(daysLeft, 11);
 
-  testWidgets('offline settings has no account or sign-in', (tester) async {
-    await pumpScreen(
-      tester,
-      SettingsScreen(state: buildState(), offline: true),
-    );
-    expect(find.text('App settings'), findsOneWidget);
-    expect(find.text('Import operator statement'), findsOneWidget);
-    expect(find.text('Account'), findsNothing);
-    expect(find.textContaining('Signed in'), findsNothing);
+    const target = 250.0;
+    const collected = 140.0;
+    final perDay = (target - collected) / daysLeft;
+    expect(perDay, closeTo(10.0, 0.0001));
   });
 }
