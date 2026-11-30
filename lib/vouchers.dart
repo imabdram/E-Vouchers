@@ -193,6 +193,7 @@ class VoucherStore {
       version: kDatabaseVersion,
       onCreate: (database, _) => createSchema(database),
       onUpgrade: (database, from, _) => migrateSchema(database, from),
+      onOpen: ensureColumns,
     );
     return _db!;
   }

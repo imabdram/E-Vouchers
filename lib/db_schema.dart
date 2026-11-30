@@ -3,52 +3,60 @@
 // v8 adds multi-user ownership and a separate table for airtime sales. Existing
 // rows are kept: their user_id is filled the first time an account signs in on
 // this phone, so historical vouchers are preserved.
+//
+// Upgrades are column-verified rather than version-driven: an older build
+// (up to v7) shipped without `synced`, so a phone can arrive at v8 through a
+// path where the recorded version and the real table disagree. Every column the
+// code writes is checked and added before any insert runs.
 import 'package:sqflite/sqflite.dart';
 
 const int kDatabaseVersion = 8;
 
+/// Every column the app writes to `vouchers`, with the SQL used when it is
+/// missing. Primary keys are handled by _createVouchers instead.
+const Map<String, String> _voucherColumns = {
+  'amount': 'real not null default 0',
+  'received_at': "text not null default ''",
+  'customer': "text not null default ''",
+  'customer_name': "text not null default ''",
+  'user_id': 'text',
+  'transaction_ref': "text not null default ''",
+  'synced': 'integer not null default 0',
+  'source': "text not null default 'sms'",
+};
+
 Future<void> createSchema(Database db) async {
   await _createVouchers(db);
+  await ensureColumns(db);
   await _createSales(db);
 }
 
 Future<void> migrateSchema(Database db, int from) async {
-  if (from < 5) {
-    await _createVouchers(db);
-  }
-  if (from < 6) {
-    final cols = await db.rawQuery('pragma table_info(vouchers)');
-    if (!cols.any((c) => c['name'] == 'synced')) {
-      await db.execute(
-        'alter table vouchers add column synced integer not null default 0',
-      );
-    }
-  }
-  if (from < 7) {
-    final cols = await db.rawQuery('pragma table_info(vouchers)');
-    if (!cols.any((c) => c['name'] == 'customer')) {
-      await db.execute(
-        "alter table vouchers add column customer text not null default ''",
-      );
-    }
-    if (!cols.any((c) => c['name'] == 'customer_name')) {
-      await db.execute(
-        "alter table vouchers add column customer_name text not null default ''",
-      );
-    }
-  }
-  if (from < 8) {
-    final cols = await db.rawQuery('pragma table_info(vouchers)');
-    Future<void> add(String name, String sql) async {
-      if (!cols.any((c) => c['name'] == name)) {
-        await db.execute('alter table vouchers add column $name $sql');
-      }
-    }
+  await _createVouchers(db);
+  await _createSales(db);
+  // Whatever path the phone took, finish with a real table check.
+  await ensureColumns(db);
+}
 
-    await add('user_id', 'text');
-    await add('transaction_ref', "text not null default ''");
-    await add('source', "text not null default 'sms'");
-    await _createSales(db);
+/// Adds any missing vouchers/sales column. Cheap (two pragma reads) and safe to
+/// run on every open, which is what makes an older or half-migrated database
+/// impossible to write into by accident.
+Future<void> ensureColumns(Database db) async {
+  final columns = await db.rawQuery('pragma table_info(vouchers)');
+  for (final entry in _voucherColumns.entries) {
+    if (!columns.any((c) => c['name'] == entry.key)) {
+      await db.execute('alter table vouchers add column ${entry.key} ${entry.value}');
+    }
+  }
+
+  final salesColumns = await db.rawQuery('pragma table_info(sales)');
+  if (salesColumns.isNotEmpty) {
+    if (!salesColumns.any((c) => c['name'] == 'user_id')) {
+      await db.execute('alter table sales add column user_id text');
+    }
+    if (!salesColumns.any((c) => c['name'] == 'synced')) {
+      await db.execute('alter table sales add column synced integer not null default 0');
+    }
   }
 }
 
