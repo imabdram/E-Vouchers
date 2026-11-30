@@ -1,0 +1,367 @@
+import 'package:flutter/material.dart';
+
+import '../app_theme.dart';
+import '../state.dart';
+import '../vouchers.dart';
+import '../widgets.dart';
+
+const _weekdays = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+class DailyReportScreen extends StatefulWidget {
+  const DailyReportScreen({super.key, required this.state});
+
+  final AppState state;
+
+  @override
+  State<DailyReportScreen> createState() => _DailyReportScreenState();
+}
+
+class _DailyReportScreenState extends State<DailyReportScreen> {
+  late DateTime _day;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _day = DateTime(now.year, now.month, now.day);
+  }
+
+  DateTime get _today {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  bool get _isToday => sameDay(_day, _today);
+
+  void _select(DateTime day) {
+    final clean = DateTime(day.year, day.month, day.day);
+    if (clean.isAfter(_today)) return;
+    setState(() => _day = clean);
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _day,
+      firstDate: DateTime(2024),
+      lastDate: _today,
+      helpText: 'Select a day',
+    );
+    if (picked != null) _select(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vouchers = widget.state.vouchersOn(_day)
+      ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+    final total = vouchers.fold<double>(0, (sum, v) => sum + v.amount);
+    final average = vouchers.isEmpty ? 0.0 : total / vouchers.length;
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
+      children: [
+        PageHeader(
+          eyebrow: 'Daily report',
+          title: '${_weekdays[_day.weekday - 1]}, ${_day.day} ${shortMonth(_day.month)}',
+          subtitle: 'Daily e-voucher total',
+          trailing: Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: _pickDate,
+              child: Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: const Icon(Icons.calendar_month_rounded,
+                    color: AppColors.ink, size: 21),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.line),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  onPressed: () => _select(_day.subtract(const Duration(days: 1))),
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  color: AppColors.ink,
+                ),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        '${_day.day} ${monthLabel(_day.month)} ${_day.year}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        _isToday ? 'Today' : 'Tap the calendar to jump',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: _isToday ? AppColors.brand : AppColors.muted,
+                          fontWeight: _isToday ? FontWeight.w700 : FontWeight.w400,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: _isToday
+                      ? null
+                      : () => _select(_day.add(const Duration(days: 1))),
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  color: _isToday
+                      ? AppColors.muted.withValues(alpha: .35)
+                      : AppColors.ink,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: _WeekStrip(
+            selected: _day,
+            state: widget.state,
+            onSelect: _select,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            children: [
+              Expanded(
+                child: _MiniStat(
+                  label: 'TOTAL',
+                  value: money(total),
+                  color: AppColors.brand,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _MiniStat(
+                  label: 'VOUCHERS',
+                  value: '${vouchers.length}',
+                  color: AppColors.violet,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _MiniStat(
+                  label: 'AVERAGE',
+                  value: money(average),
+                  color: AppColors.green,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+        SectionHeader(
+          title: 'Transactions',
+          caption: '${vouchers.length} received on this day',
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: CardSurface(
+            padding: EdgeInsets.zero,
+            child: vouchers.isEmpty
+                ? const EmptyState(
+                    icon: Icons.event_busy_outlined,
+                    title: 'No vouchers on this day',
+                    message:
+                        'Pick another date with the arrows or the calendar. '
+                        'Imported statement rows appear here too.',
+                  )
+                : Column(
+                    children: [
+                      for (var i = 0; i < vouchers.length; i++) ...[
+                        if (i > 0) const Divider(height: 1),
+                        VoucherRow(voucher: vouchers[i]),
+                      ],
+                    ],
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WeekStrip extends StatelessWidget {
+  const _WeekStrip({
+    required this.selected,
+    required this.state,
+    required this.onSelect,
+  });
+
+  final DateTime selected;
+  final AppState state;
+  final ValueChanged<DateTime> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final monday = selected.subtract(Duration(days: selected.weekday - 1));
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < 7; i++)
+            Expanded(
+              child: _WeekDay(
+                day: monday.add(Duration(days: i)),
+                isSelected: sameDay(monday.add(Duration(days: i)), selected),
+                hasData: state.vouchersOn(monday.add(Duration(days: i))).isNotEmpty,
+                isFuture: monday.add(Duration(days: i)).isAfter(DateTime.now()),
+                onTap: () => onSelect(monday.add(Duration(days: i))),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeekDay extends StatelessWidget {
+  const _WeekDay({
+    required this.day,
+    required this.isSelected,
+    required this.hasData,
+    required this.isFuture,
+    required this.onTap,
+  });
+
+  final DateTime day;
+  final bool isSelected;
+  final bool hasData;
+  final bool isFuture;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isSelected
+        ? Colors.white
+        : isFuture
+            ? AppColors.muted.withValues(alpha: .4)
+            : AppColors.ink;
+    return GestureDetector(
+      onTap: isFuture ? null : onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.ink : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          children: [
+            Text(
+              weekdayNames[day.weekday - 1].toUpperCase(),
+              style: TextStyle(
+                fontSize: 8.5,
+                fontWeight: FontWeight.w700,
+                color: isSelected ? Colors.white70 : AppColors.muted,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${day.day}',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Container(
+              width: 4,
+              height: 4,
+              decoration: BoxDecoration(
+                color: hasData
+                    ? (isSelected ? Colors.white : AppColors.brand)
+                    : Colors.transparent,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppText.label),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 16.5,
+              height: 1,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

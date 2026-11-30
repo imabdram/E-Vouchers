@@ -1,8 +1,4 @@
-// The 913 message parser and the day/month totals.
-//
-// Uses the two real message formats from the operator, plus the cases that would
-// silently inflate a total if they were parsed wrong (commission line, balance
-// line, unrelated sender text).
+// The 913 message parser, sale parser and month totals.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icc_record_scanner/vouchers.dart';
 
@@ -16,26 +12,32 @@ const sample2 =
     'TransactionID is 04343200000029596192; Amount is \$+10.00. And you received '
     'commission \$+0.00. Now your balance is \$+14.15.';
 
+const otherCustomer =
+    'You received Airtime from 252611111111 - hodan.ali on 03/11/2026 09:05:00, '
+    'TransactionID is 1; Amount is \$+5.00. And you received commission \$+0.00.';
+
 void main() {
   group('parseVoucherMessage', () {
-    test('reads the amount and the timestamp', () {
+    test('reads amount, timestamp, internal sender and transaction id', () {
       final v = parseVoucherMessage(sample1, messageId: '1')!;
       expect(v.amount, 6.00);
       expect(v.receivedAt, DateTime(2026, 11, 22, 18, 46, 41));
       expect(v.messageId, '1');
+      expect(v.customer, '252710000040');
+      expect(v.customerName, 'mfsuser');
+      expect(v.transactionId, '04343000000029593460');
+      expect(v.source, 'sms');
+    });
+
+    test('shows every sender as You', () {
+      expect(parseVoucherMessage(sample1)!.displaySender, 'You');
+      expect(parseVoucherMessage(otherCustomer)!.displaySender, 'You');
     });
 
     test('sums only Amount, never commission or balance', () {
       final a = parseVoucherMessage(sample1)!;
       final b = parseVoucherMessage(sample2)!;
-      // 6.00 + 10.00; the balances (6.15, 14.15) and commissions (0.00) are out.
       expect(a.amount + b.amount, 16.00);
-    });
-
-    test('second sample parses to 10.00', () {
-      final v = parseVoucherMessage(sample2)!;
-      expect(v.amount, 10.00);
-      expect(v.receivedAt, DateTime(2026, 11, 22, 19, 34, 54));
     });
 
     test('handles whole numbers and larger amounts', () {
@@ -44,6 +46,15 @@ void main() {
         'Amount is \$+25. And you received commission \$+0.00.',
       )!;
       expect(v.amount, 25.0);
+      expect(v.customer, '');
+    });
+
+    test('falls back to the payer when the text mentions it', () {
+      final v = parseVoucherMessage(
+        'You received Airtime for $payerMsisdn on 01/12/2026 08:00:00, '
+        'Amount is \$+25.',
+      )!;
+      expect(v.customer, payerMsisdn);
     });
 
     test('returns null for messages that are not vouchers', () {
@@ -53,7 +64,6 @@ void main() {
     });
 
     test('ignores outgoing transfers that mention the payer', () {
-      // Same shape and amount, but money leaving the account.
       const outgoing =
           'You sent Airtime to 252710000040 on 22/11/2026 18:46:41, '
           'TransactionID is 1; Amount is \$-5.00. Now your balance is \$+1.00.';
@@ -61,68 +71,103 @@ void main() {
     });
   });
 
-  group('summariseVouchers', () {
-    final now = DateTime(2026, 11, 22, 20, 0);
+  group('parseSaleMessage', () {
+    const sale =
+        'You sell \$+0.50 of airtime to 717964546 on 29-11-2026 at 11:14:41 '
+        'New EVC balance is \$+3.85.';
 
+    test('reads the amount, time and destination number', () {
+      final s = parseSaleMessage(sale, messageId: '77')!;
+      expect(s.messageId, '77');
+      expect(s.amount, 0.50);
+      expect(s.occurredAt, DateTime(2026, 11, 29, 11, 14, 41));
+      expect(s.customer, '717964546');
+    });
+
+    test('does not treat a voucher as a sale', () {
+      expect(parseSaleMessage(sample1), isNull);
+      expect(parseVoucherMessage(sale), isNull);
+    });
+  });
+
+  group('month report', () {
     List<Voucher> build() => [
-          // today
+          parseVoucherMessage(sample1, messageId: 'a')!,
+          parseVoucherMessage(sample2, messageId: 'b')!,
+          parseVoucherMessage(otherCustomer, messageId: 'c')!,
           Voucher(
-              messageId: 'a',
-              amount: 6,
-              receivedAt: DateTime(2026, 11, 22, 18, 46)),
-          Voucher(
-              messageId: 'b',
-              amount: 10,
-              receivedAt: DateTime(2026, 11, 22, 19, 34)),
-          // earlier this month
-          Voucher(
-              messageId: 'c',
-              amount: 5,
-              receivedAt: DateTime(2026, 11, 3, 9, 0)),
-          // midnight today counts as today
-          Voucher(
-              messageId: 'd',
-              amount: 2,
-              receivedAt: DateTime(2026, 11, 22, 0, 0)),
-          // last month, must be excluded
-          Voucher(
-              messageId: 'e',
-              amount: 100,
-              receivedAt: DateTime(2026, 10, 31, 23, 59)),
+            messageId: 'e',
+            amount: 100,
+            receivedAt: DateTime(2026, 10, 31, 23, 59),
+            customer: '252710000040',
+            customerName: 'mfsuser',
+          ),
         ];
 
-    test('today total and count', () {
-      final s = summariseVouchers(build(), now: now);
-      expect(s.today, 18.0); // 6 + 10 + 2
-      expect(s.todayCount, 3);
+    test('total, count and per-day map exclude other months', () {
+      final r = buildMonthReport(build(), 2026, 11);
+      expect(r.total, 21.0);
+      expect(r.count, 3);
+      expect(r.byDay[22], 16.0);
+      expect(r.byDay[3], 5.0);
+      expect(r.byDay.containsKey(31), isFalse);
     });
 
-    test('month total excludes other months', () {
-      final s = summariseVouchers(build(), now: now);
-      expect(s.month, 23.0); // 6 + 10 + 5 + 2, not the 100 from October
-      expect(s.monthCount, 4);
+    test('averages are computed from the received vouchers', () {
+      final r = buildMonthReport(build(), 2026, 11);
+      expect(r.averagePerVoucher, closeTo(7.0, 0.0001));
+      expect(r.averagePerDay, closeTo(21.0 / 30, 0.0001));
     });
 
-    test('per-day map is ready for the chart', () {
-      final s = summariseVouchers(build(), now: now);
-      expect(s.byDay[22], 18.0);
-      expect(s.byDay[3], 5.0);
-      expect(s.byDay.containsKey(31), isFalse);
+    test('an empty month is all zeros', () {
+      final r = buildMonthReport(build(), 2026, 9);
+      expect(r.total, 0);
+      expect(r.count, 0);
+      expect(r.averagePerDay, 0);
+    });
+  });
+
+  group('imported voucher', () {
+    test('is marked as imported and still displays You', () {
+      final v = Voucher(
+        messageId: 'statement:04350500000029853915',
+        amount: 6,
+        receivedAt: DateTime(2026, 11, 29, 7, 50),
+        customer: '252710000040',
+        customerName: 'mfsuser',
+        transactionId: '04350500000029853915',
+        source: 'statement',
+      );
+      expect(v.isImported, isTrue);
+      expect(v.sourceLabel, 'IMPORTED');
+      expect(v.displaySender, 'You');
     });
 
-    test('empty list gives zeros', () {
-      final s = summariseVouchers(const [], now: now);
-      expect(s.today, 0);
-      expect(s.month, 0);
-      expect(s.byDay, isEmpty);
+    test('the same receipt is never stored under two SMS ids', () {
+      const refs = {'R1': 'statement:R1'};
+      final sms = Voucher(
+        messageId: '12345',
+        amount: 6,
+        receivedAt: DateTime(2026, 11, 29, 7, 50),
+        transactionId: 'R1',
+      );
+      final same = sms.copyWith(); // message id unchanged
+      expect(isDuplicateTransaction(sms, refs), isTrue);
+      expect(isDuplicateTransaction(same, {'R1': '12345'}), isFalse);
+      expect(
+        isDuplicateTransaction(sms.copyWith(transactionId: 'R2'), refs),
+        isFalse,
+      );
     });
   });
 
   group('money', () {
-    test('always two decimals', () {
+    test('always two decimals and thousands separators', () {
       expect(money(6), '\$6.00');
       expect(money(245.5), '\$245.50');
       expect(money(0), '\$0.00');
+      expect(money(1234.5), '\$1,234.50');
+      expect(money(1234567.89), '\$1,234,567.89');
     });
   });
 }

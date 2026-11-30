@@ -1,335 +1,281 @@
-# ICC Record Scanner
+# E-Vouchers — multi-user system
 
-SIM card registration for Amtel field teams: an **offline-first Android app** for
-scanning SIM cards, and a **website** that owns accounts and reporting.
-
-```
-        PHONE (offline-first)                  WEBSITE (online)
-  â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”      â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-  â”‚  sign in once                â”‚      â”‚  username + password      â”‚
-  â”‚  scan -> SQLite              â”‚      â”‚  leader: create users,    â”‚
-  â”‚  uploads when online         â”‚â”€â”€â”€â”€â”€â–ºâ”‚          set passwords    â”‚
-  â”‚  (push-only)                 â”‚      â”‚  reports, records, edit   â”‚
-  â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜      â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
-                                                      â”‚
-                                            â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â–¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-                                            â”‚     Supabase      â”‚
-                                            â”‚ Postgres + Auth   â”‚
-                                            â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
-```
-
-## What each side does
-
-**The app** records. A rep signs in **once** with a username and password; the
-session is stored and refreshed automatically. After that it opens straight to
-the scanner and works with **no signal**: every scan is written to SQLite
-immediately, then uploaded when the phone has a connection.
-
-**The website** manages. Accounts, roles, outlets and reports live there.
-Admins create users and set their passwords; team leaders manage their own
-outlet; supervisors their zone.
-
-### Sign-in is username-based
-
-Supabase Auth only signs in with an email, so a username is mapped to an
-address that never receives mail:
+An Android app for field staff, an admin-only web console, and a central
+PostgreSQL database on **Neon**.
 
 ```
-"hodan.ali"  ->  "hodan.ali@sim.local"
+ Android app (Flutter)                 Admin console (React)
+ login + SMS inbox + sync              Dashboard · Users · Reports
+          │                                      │
+          └──────────── HTTPS / JSON ────────────┘
+                              │
+                     Node API (Express)
+                     sessions, roles, sync,
+                     reports, password reset
+                              │
+                    Neon PostgreSQL + Realtime
 ```
 
-Nobody types or sees the domain. There is no self-service password reset —
-an administrator sets a new password.
+The app is still the existing E-Vouchers app: it reads 913 SMS messages, keeps
+E-voucher receipts and airtime sales separate, and works offline. It now signs
+in, stores records per user, and synchronises with the server.
 
-## Recording rules
-
-| Field | Rule |
-| --- | --- |
-| ICCID | starts `89`, 18“22 digits, unique in the whole system |
-| Primary number | `71` + 7 digits (9 total) |
-| Backup number | 7“12 digits |
-
-Validation exists in three places on purpose: the app (friendly message before
-saving), the website (same), and the **database** (the authority — a modified
-client cannot bypass it).
-
-## Sync model
-
-Two directions, and neither loses local work:
-
-```
-  push:  scan -> SQLite (instant) -> upload when online
-  pull:  Supabase -> merge into SQLite (never deletes)
-```
-
-**Push** runs after each save, on app open, on resume, on reconnect, and from
-"Sync now" or pull-to-refresh. The phone never deletes a server record; it only
-marks its copy as sent. Re-uploading is safe because the ICCID is unique, and a
-record the server already has becomes **duplicate** locally instead of being
-retried forever.
-
-**Pull** runs when the Records tab opens and on "Sync now". It reads whatever
-RLS allows (own scans for a rep, the outlet for a team leader, the zone for a
-supervisor) and merges by ICCID:
-
-| Local state | Result |
-| --- | --- |
-| not on the phone | inserted as synced |
-| already synced | the server's values win, so an office correction arrives |
-| has unsent edits | the edit is kept; only the server id is linked |
-
-Nothing is deleted by a pull, and a local record is never removed because the
-server disagreed.
-
-Deleting is possible **only before a record uploads**. Once it is on the server
-the office owns it: the app hides the Delete button rather than letting the two
-sides silently disagree.
-
-## Duplicates
-
-1. **On save** the phone checks its own table. If the ICCID is already there it
-   shows when and for whom, and offers to open that record.
-2. **On upload**, if another phone already registered that SIM, the database
-   rejects it and the app marks the row `duplicate` with a red chip.
-
-The app cannot say *who* holds the duplicate (a rep may only read their own
-scans); an admin sees the full record on the website.
-
-## Repository layout
+## What is where
 
 | Path | What it is |
 | --- | --- |
-| `lib/main.dart` | The Android app (login, scanner, records, sync) |
-| `src/` | Website — framework-free ES modules, built with Vite |
-| `scripts/schema_v*.sql` | Database, in order (v2 base â†’ v6 numbers) |
-| `supabase/functions/admin-user` | The only server-side code (user admin) |
-| `tools/` | Verification harnesses and UI mockups |
-| `docs/` | Architecture notes and the migration plan |
+| `lib/` | Flutter app (login, session, SMS parsing, SQLite, sync, screens) |
+| `server/` | Express API, Neon access, auth, migrations, seed and smoke scripts |
+| `admin/` | React + Vite admin console (Dashboard, Users, Reports) |
+| `server/db/migrations/` | Versioned SQL; applied by `npm run migrate` |
+| `neon.ts` | Neon services policy (Postgres + Realtime) |
+| `.env.local` | Neon-produced connection strings and local app settings — **never commit** |
+
+## Quick start (local)
+
+Prerequisites: Node 20+, Flutter 3.19+, and a linked Neon project.
+
+```bash
+# 1. Neon: link + pull env + apply the service policy (already done in this repo)
+neon init -y --org-id <org> --project-id <project> --branch production \
+  --services postgres,realtime
+neon deploy
+
+# 2. Install and apply the database schema
+npm install
+npm run migrate
+
+# 3. Provision the first administrator (prints the temporary password once)
+#    PowerShell: $env:ADMIN_USERNAME="admin"; $env:ADMIN_PASSWORD="..."
+ADMIN_USERNAME=admin ADMIN_PASSWORD='choose-a-temporary-password' npm run seed:admin
+
+# 4. Build and start the API + admin console
+npm run build      # Vite -> admin/dist
+npm start          # http://localhost:8787
+```
+
+The admin console is then at `http://localhost:8787` (login page). The API is
+under `/api`.
+
+### Latency
+
+The Neon project is in `us-east-2`; a warm round trip is ~250 ms. The server
+keeps the compute warm with a `select 1` every four minutes (`DB_KEEPALIVE=true`,
+set `false` to allow auto-suspend and accept a multi-second first sign-in).
+Admin reads are cached for 8–10 seconds and session checks for 30 seconds;
+every write clears the cache immediately. First sign-in after a long idle
+period is still the slowest request — that is Neon waking the compute.
+
+### Local environment variables (`.env.local`)
+
+```dotenv
+DATABASE_URL=postgresql://...          # pooled, from neon deploy
+DATABASE_URL_UNPOOLED=postgresql://... # direct, used for migrations
+NEON_REALTIME_URL=wss://...
+NEON_REALTIME_SECRET=...               # server-only
+PORT=8787
+APP_ORIGIN=http://localhost:8787
+SESSION_COOKIE_SECURE=false            # true behind HTTPS
+ALLOW_DEV_RESET_LINK=true              # dev only: returns reset link when no email provider
+RESEND_API_KEY=                        # optional; enables reset emails
+MAIL_FROM=E-Vouchers <no-reply@example.com>
+```
+
+`ADMIN_USERNAME` / `ADMIN_PASSWORD` are used only by `seed:admin`, never by the
+running server.
+
+## Android app
+
+The app package is `com.evouchers.app` — separate from the old ICC Record
+Scanner, so it installs alongside it.
+
+```bash
+cd <repo>
+flutter pub get
+flutter test
+flutter build apk --release \
+  --dart-define=API_BASE_URL=https://your-api.example.com
+```
+
+- The emulator default API is `http://10.0.2.2:8787`.
+- A physical phone needs a reachable address, for example
+  `--dart-define=API_BASE_URL=http://192.168.1.20:8787` on the same Wi-Fi.
+- In production use an **HTTPS** URL. Cleartext is allowed only to keep local
+  development simple.
+- The first sign-in claims any pre-account vouchers already on the phone, then
+  uploads them to the new API. Nothing is deleted.
+
+### SMS rules
+
+| SMS | Stored as |
+| --- | --- |
+| `You received Airtime ... Amount is $+6.00` | E-voucher receipt |
+| `You sell $+0.50 of airtime to 717964546 ...` | Airtime sale |
+| commission / balance lines | ignored |
+| failed / unsuccessful messages | ignored |
+| incoming transfer / voucher | counted |
+
+### Statement import (fills missing SMS)
+
+Settings → **Import operator statement** accepts the operator's `.xls` / `.xlsx`
+"Airtime Account for Agent" export.
+
+- Reads only completed `Airtime Transfer for Sales-Rep to Any Reseller` rows with
+  a positive `Paid In`; bundle reversals are skipped.
+- Matches a row to an SMS by **Receipt No. = TransactionID**, with an exact
+  timestamp + amount fallback for very old rows. Re-importing the same file is
+  idempotent.
+- Missing vouchers are stored with a `statement:` id, tagged `IMPORTED`, and
+  synchronised like any other voucher.
+
+The two categories are stored and reported separately. They are never added
+into one financial total. `TransactionID` is stored for de-duplication; the
+server also has a unique constraint on `(user_id, kind, transaction_ref)` and on
+`(user_id, kind, external_id)`.
+
+### App screens
+
+| Tab | Contents |
+| --- | --- |
+| Home | This month's total, today, averages, daily chart, recent receipts |
+| Daily | Any date: total, count, average and every transaction that day |
+| Monthly | Any past month: totals, daily chart, per-day transaction breakdown, Excel export |
+| History | Every received e-voucher, Today / This month / All time, imported tag |
+| Settings | Account, SMS access, statement import, counting rules, about |
+
+**No Customers tab.** Sender identities are no longer displayed; every received
+e-voucher is shown as **You**. The original `customer`/`customer_name` values are
+still stored and synced, but not ranked or shown.
+
+### Statement import (Settings)
+
+The operator's legacy `.xls` / `.xlsx` "Airtime Account for Agent" export can be
+imported from **Settings → Import operator statement**. It fills vouchers that
+never arrived as an SMS.
+
+- Only `Completed` rows with `Paid In > 0` and reason `Airtime Transfer ...` are
+  eligible. `Bundle Purchase Reversal` rows are skipped.
+- Matching is by **Receipt No. = transaction_ref**, with a timestamp + amount
+  fallback for legacy rows whose SMS is gone.
+- Existing SMS receipts are never added twice; re-importing the same file is
+  idempotent.
+- Imported rows use `external_id = statement:<receipt>`, `source = statement`,
+  are marked **IMPORTED** in History, and sync to the API like SMS rows.
+
+## Accounts and security
+
+- No public registration. Only an administrator creates users.
+- Username required and unique; **email optional**.
+- Passwords hashed with **scrypt** (per-password salt); plaintext is never stored.
+- Admin sessions are HttpOnly, SameSite=Lax cookies; Android uses a random
+  bearer token (SHA-256 hash stored server-side), kept in encrypted storage.
+- Inactive accounts are rejected on login **and** on every authenticated request.
+- First sign-in after an admin-issued temporary password forces a password change.
+- Password reset: random single-use token, only its SHA-256 hash stored, 30-minute
+  expiry, previous tokens invalidated, all sessions revoked after use.
+- No account-existence disclosure on the forgot-password endpoint.
+- Login and reset requests are rate-limited; admin actions are audited.
+- Authorization is enforced on the server; hiding UI is never the control.
+- Users can only read their own transactions — every `/api/me` query is scoped
+  by the authenticated user id, never by a client-supplied id.
+- Admins can see combined data only through `/api/admin/*`.
+
+### Administrator recovery
+
+If the admin has no email, run the seed script again with `ADMIN_RESET=1` on the
+server host:
+
+```bash
+ADMIN_USERNAME=admin ADMIN_PASSWORD='new-temporary-password' ADMIN_RESET=1 npm run seed:admin
+```
+
+## Admin console
+
+Exactly three sections:
+
+1. **Dashboard** — total/active users; E-voucher received and airtime sales
+   (money + count, always separate); daily activity chart; recent transactions;
+   today / this week / this month / custom ranges. Live updates use Neon
+   Realtime; failures fall back to a 20-second refresh.
+2. **Users** — search by username/email, create user with a one-time temporary
+   password, edit email, reset password, activate/deactivate, open a user report.
+3. **Reports** — combined or individual user, date range, day/week/month
+   grouping, All/E-voucher/Sales filter, split totals, period breakdown,
+   transaction list and CSV export.
+
+The site is responsive (desktop sidebar, mobile top/bottom navigation) and uses
+the same light / navy / red design language as the app.
+
+## API summary
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| POST | `/api/auth/login` | public | username + password; cookie (web) or token (`X-Client: android`) |
+| GET | `/api/auth/me` | session | current user |
+| POST | `/api/auth/logout` | session | revoke session |
+| POST | `/api/auth/change-password` | session | own password |
+| POST | `/api/auth/forgot-password` | public | generic response; emails a link if configured |
+| POST | `/api/auth/reset-password` | public | consume one-time token |
+| GET | `/api/admin/overview` | admin | dashboard cards + daily series |
+| GET | `/api/admin/users` | admin | list with totals and status |
+| POST | `/api/admin/users` | admin | create account (returns temp password once) |
+| PATCH | `/api/admin/users/:id` | admin | email / active flag |
+| POST | `/api/admin/users/:id/reset-password` | admin | issue a temp password |
+| GET | `/api/admin/users/:id` | admin | individual totals + recent |
+| GET | `/api/admin/reports` | admin | combined/individual report |
+| GET | `/api/admin/audit` | admin | recent admin actions |
+| GET | `/api/admin/live` | admin | realtime URL/availability |
+| POST | `/api/admin/live/dashboard` | admin | sealed daily-totals query |
+| POST | `/api/sync/transactions` | user | idempotent batch upload |
+| GET | `/api/me/summary` | user | own totals + daily |
+| GET | `/api/me/transactions` | user | own transaction history |
+| GET | `/api/health` | public | database liveness |
 
 ## Database
 
-Run in the Supabase SQL editor, in this order:
+Normalised schema in `server/db/migrations/001_init.sql`:
 
-1. `scripts/schema_v2_greenfield.sql` — tables, triggers, RLS, views
-2. `scripts/seed_v2.sql` — 3 zones / 4 regions / 26 outlets
-3. `scripts/schema_v5_login_only.sql` — removes the device/PIN model
-4. `scripts/schema_v6_numbers.sql` — primary number must be `71xxxxxxx`
+`users`, `sessions`, `password_reset_tokens`, `transaction_types`,
+`transactions`, `audit_logs`, plus `schema_migrations`.
 
-`schema_v3_reps.sql` and `schema_v4_filing.sql` are history: v5 removes what v3
-added, and v4's filing rule is carried forward in v5's trigger. Skip v3/v4
-unless you are reproducing the earlier design.
-
-All files are safe to re-run.
-
-## Access rules
-
-| Role | Sees | May file a scan for |
-| --- | --- | --- |
-| `admin` | everything | anyone |
-| `supervisor` | their zone | anyone in their zone |
-| `team_leader` | their outlet | anyone in their outlet |
-| `sales_rep` | only their own scans | only themselves |
-
-Location is stamped server-side from the person the scan is attributed to —
-never from the client. Two triggers enforce what policies cannot:
-`scans_before_write` and `users_guard_privileges` (blocking self-escalation).
-
-## E-voucher (app only)
-
-The phone totals airtime vouchers from the operator's "913" SMS messages. It is
-**not** a tab: it lives in the drawer and opens a sheet.
-
-```
-913 SMS -> parse -> SQLite vouchers -> today / this month + a bar per day
-```
-
-Parsing is deliberately narrow. From
-
-```
-You received Airtime from 252710000040 - mfsuser on 22/11/2026 18:46:41,
-TransactionID is ...; Amount is $+6.00. And you received commission $+0.00.
-Now your balance is $+6.15.
-```
-
-only **`Amount is $+...`** is summed. The commission and balance lines are
-ignored — adding either would inflate the total.
-
-| Detail | Behaviour |
-| --- | --- |
-| Messages read | every message from 913 **or whose body mentions 252710000040**, still in the inbox |
-| Duplicates | keyed by the SMS id, so re-reading never double-counts |
-| Timestamp | taken from inside the message, which is what "today" must mean |
-| Permission | `READ_SMS`, asked once when the sheet is first opened |
-| Totals | today and this month; a bar per day of the current month |
-
-`READ_SMS` is a high-trust permission: acceptable for a sideloaded APK, not
-something Google Play would allow. Vouchers stay **on the phone** for now; they
-are not uploaded.
+Every transaction has `user_id`, `kind` (`evoucher` or `sale`), amount, local
+timestamp, optional operator `transaction_ref`, external id and source. The
+migration is additive; no existing Android data is touched by deploying it.
 
 ```bash
-flutter test          # 10 parser/summary cases, including the commission trap
+npm run migrate   # applies pending files once, in order
 ```
 
-### SIM cards opened
-
-The Regional Outlets page also reports SIM cards opened (rows in `scans`):
-
-- per sales rep: today, this month, all time, and the last scan
-- per outlet: two extra columns, SIMs today and SIMs this month
-- days are bucketed in `Africa/Mogadishu`, like the e-voucher reports
-
-Backed by `v_rep_sim_report` (new) and by `v_outlet_overview` (extended) in
-`scripts/schema_v16_sim_reports.sql`.
-## Regional outlet management (website)
-
-A supervisor manages a whole **region**, not an outlet.
-
-- `Regional Outlets` page: every outlet in the region with team leaders, reps,
-  active users, and voucher totals for today / this month (`v_outlet_overview`)
-- Users & Team: create team leaders or reps, assign any outlet and team leader in
-  the region, activate/deactivate, reset passwords
-- transfers are guarded by `users_guard_region`: a supervisor may move a person
-  to any outlet **inside** the region and nowhere else; only an admin may change
-  a supervisor's region
-- every create / update / transfer / disable writes a row to `user_audit`, readable
-  by the supervisor for their region
-
-`scripts/schema_v15_region_management.sql` must be applied.
-## E-vouchers (website)
-
-A separate page from the E-vouchers dashboard, built for checking a period:
-
-- **Individual** or **Whole Team** report, over any start/end date
-- every day of the range is listed, **including days with no sales** (`$0.00`)
-- team rows expand to show each rep's contribution for that day
-- summary cards: total amount, total vouchers, active reps, average per day
-- Export to Excel, print, and PDF (via the browser's "Save as PDF")
-
-Days come from `v_voucher_daily_local`, which converts to `Africa/Mogadishu`
-before truncating — otherwise a 01:30 local voucher lands on the previous day.
-Permissions are unchanged: the views are `security_invoker`, so RLS decides what
-each role can see.
-
-`scripts/schema_v14_voucher_reports.sql` must be applied.
-## Security model
-
-The publishable key (`sb_publishable_...`) ships inside the APK and the browser
-bundle. It therefore grants **no table access on its own** — there are no `anon`
-grants at all. Every write requires a signed-in session, and RLS filters every
-read.
-
-The service-role key exists only in the `admin-user` Edge Function environment.
-It must never appear in a `VITE_` variable (Vite inlines those into the bundle)
-or in the app.
-
-## Development
+## Tests
 
 ```bash
-# website
-npm install
-npm run dev            # http://localhost:5173
-npm run build          # -> dist/  (deployed to Vercel)
-
-# app
-flutter pub get
-flutter run
-flutter build apk --release
+npm test                                   # backend unit tests
+npm run build                              # admin production build
+SMOKE_ADMIN_USER=admin SMOKE_ADMIN_PASS=... node server/scripts/smoke.js
+flutter test                               # parser + screen tests
 ```
 
-Website environment (`.env.local` locally, Project Settings on Vercel):
+The smoke script creates temporary users, pushes vouchers and sales, checks
+duplicate handling, per-user isolation, admin-only access, password reset,
+session revocation, inactive-login rejection and audit logging, then removes its
+own data.
 
-```
-VITE_SUPABASE_URL=https://<ref>.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
-```
+## Deployment notes
 
-### Release signing
+- Host the Node API on a Node runtime with HTTPS (Render, Fly, Railway, a VPS,
+  Neon Functions, etc.). `npm start` serves both the API and `admin/dist`.
+- Set `APP_ORIGIN` to the public HTTPS origin and `SESSION_COOKIE_SECURE=true`.
+- Set `RESEND_API_KEY` and `MAIL_FROM` to enable emailed reset links.
+- Never expose `DATABASE_URL` or `NEON_REALTIME_SECRET` to the browser.
+- `neon deploy` has already applied the Postgres + Realtime policy to the
+  `production` branch.
 
-Release builds are signed with a project keystore, not the debug key:
+## Known limitations
 
-| File | Purpose | Committed? |
-| --- | --- | --- |
-| `android/app/icc-release.jks` | the signing key | **no** |
-| `android/key.properties` | its passwords + alias | **no** |
-
-`android/app/build.gradle.kts` reads `android/key.properties` and falls back to
-the debug key, with a warning, only when that file is absent.
-
-> **Back both files up somewhere you will not lose them.** Android refuses to
-> install an update signed with a different key, so a lost keystore means every
-> phone must uninstall first — and uninstalling deletes that phone's unsynced
-> scans.
->
-> ```bash
-> apksigner verify --print-certs build/app/outputs/flutter-apk/app-release.apk
-> ```
->
-> Should read `CN=ICC Record Scanner`, not `CN=Android Debug`.
-
-## Verifying changes
-
-Both harnesses run against real software, not mocks of their own logic.
-
-**Schema** — executes the SQL on PostgreSQL 18 (compiled to WASM):
-
-```bash
-cd tools
-npm install
-node validate-pg.mjs ../scripts/schema_v2_greenfield.sql ../scripts/seed_v2.sql
-node validate-v5.mjs ../scripts/schema_v2_greenfield.sql ../scripts/seed_v2.sql ../scripts/schema_v5_login_only.sql
-node validate-v6.mjs ../scripts/schema_v2_greenfield.sql ../scripts/seed_v2.sql ../scripts/schema_v5_login_only.sql ../scripts/schema_v6_numbers.sql
-```
-
-**Edge Function** — runs the real `index.ts` against a fake Supabase admin API:
-
-```bash
-cd tools
-node stage-function.mjs ..
-node node_modules/typescript/bin/tsc tools/.fnbuild/stage.ts \
-  --target es2022 --module esnext --moduleResolution bundler --skipLibCheck
-node test-admin-function.mjs ..
-```
-
-**Website** — static import-graph check (catches a missing module or a named
-import its target does not export), plus an encoding check that catches UTF-8
-text saved as CP1252 and rendering as garbled accents:
-
-```bash
-node tools/check-imports.mjs .
-node tools/check-encoding.mjs .
-```
-
-**App**:
-
-```bash
-flutter analyze     # must be clean
-flutter test        # validation rules
-```
-
-None of these prove Supabase accepts the exact calls; only a deployment does.
-
-## UI mockups
-
-`tools/mockup*.py` render the screens as PNGs (Pillow) so the layout can be
-reviewed before Flutter code changes:
-
-```bash
-python tools/mockup.py           # all screens
-python tools/mockup-entry.py     # new-record form
-python tools/mockup-records.py   # records timeline
-python tools/mockup-detail.py    # record detail, pending vs uploaded
-python tools/mockup-saved.py     # post-save toast
-```
-
-## History
-
-This project began on Neon (Lakebase Postgres + Managed Better Auth). That stack
-is retired and its code removed. An intermediate design used per-phone **device
-keys and PINs**; it was replaced by a normal login, which removed the anonymous
-write path entirely. `docs/PLAN_SUPABASE_GREENFIELD.md` records the reasoning,
-and `git log` keeps the old code.
-
-`docs/HIERARCHY.md` and `docs/SCAN_RECORDS.md` still describe the Neon-era
-tables; they are kept for the hierarchy rationale, but
-`scripts/schema_v2_greenfield.sql` is authoritative.
-
+- No email provider is configured in this workspace yet; reset links are logged
+  server-side and returned as a development link locally.
+- The admin console has no self-service email change for the admin account; use
+  the seed script for recovery, or add an email through the database.
+- The Android app is a **single-user device** in practice: the first account to
+  sign in claims pre-account local vouchers. Two people sharing one phone would
+  share that local inbox history.

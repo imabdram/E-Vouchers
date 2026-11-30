@@ -19,7 +19,7 @@ if (hasReleaseKey) {
 }
 
 android {
-    namespace = "com.simmanager.app"
+    namespace = "com.evouchers.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -29,7 +29,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.simmanager.app"
+        applicationId = "com.evouchers.app"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

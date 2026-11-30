@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
-title ICC Record Scanner - Flutter APK Builder
+title E-Vouchers - Flutter APK Builder
 
 echo ======================================================
-echo       ICC RECORD SCANNER - FLUTTER APK BUILDER
+echo            E-VOUCHERS - FLUTTER APK BUILDER
 echo ======================================================
 echo.
 
@@ -16,63 +16,27 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [1/6] Checking Flutter and Android toolchain...
-call flutter doctor
-if errorlevel 1 (
-  echo.
-  echo Flutter Doctor reported a blocking problem.
-  pause
-  exit /b 1
-)
-
-echo.
-echo [2/6] Creating Android platform files...
-if not exist "android\gradlew.bat" (
-  call flutter create --platforms=android --org com.dhom --project-name icc_record_scanner .
-  if errorlevel 1 goto :failed
-)
-
-echo.
-echo [3/6] Adding camera permission safely...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%CD%\scripts\prepare_android.ps1"
-if errorlevel 1 goto :failed
-
-echo.
-echo [4/7] Downloading Flutter packages...
+echo [1/4] Downloading Flutter packages...
 call flutter pub get
 if errorlevel 1 goto :failed
 
 echo.
-echo [5/7] Generating launcher icon...
-call dart run flutter_launcher_icons
-if errorlevel 1 goto :failed
-
-echo.
-echo [6/7] Stopping Gradle and cleaning old build...
+echo [2/4] Cleaning old build...
 if exist "android\gradlew.bat" (
   pushd android
   call gradlew.bat --stop >nul 2>nul
   popd
 )
-
-rem Flutter clean can fail when Windows temporarily locks a file.
 call flutter clean
-if exist "build" (
-  echo Build folder is still locked. Retrying removal...
-  timeout /t 2 /nobreak >nul
-  rmdir /s /q "build" 2>nul
-)
-if exist "build" (
-  echo WARNING: The old build folder is still in use.
-  echo Continuing; Gradle may still build successfully.
-)
+if errorlevel 1 goto :failed
 
 call flutter pub get
 if errorlevel 1 goto :failed
 
 echo.
-echo [7/7] Building release APK...
-call flutter build apk --release
+echo [3/4] Building OFFLINE release APK...
+echo       No login, no server. All data stays on this phone.
+call flutter build apk --release --dart-define=OFFLINE=true
 if errorlevel 1 goto :failed
 
 if not exist "build\app\outputs\flutter-apk\app-release.apk" (
@@ -80,13 +44,15 @@ if not exist "build\app\outputs\flutter-apk\app-release.apk" (
   goto :failed
 )
 
+echo.
+echo [4/4] Copying APK to output...
 if not exist "output" mkdir "output"
-copy /Y "build\app\outputs\flutter-apk\app-release.apk" "output\ICCRecordScanner.apk" >nul
+copy /Y "build\app\outputs\flutter-apk\app-release.apk" "output\E-Vouchers-Offline.apk" >nul
 
 echo.
 echo ======================================================
 echo BUILD SUCCESSFUL
-echo APK: %CD%\output\ICCRecordScanner.apk
+echo APK: %CD%\output\E-Vouchers-Offline.apk
 echo ======================================================
 start "" "%CD%\output"
 pause

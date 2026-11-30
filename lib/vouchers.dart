@@ -1,4 +1,4 @@
-// E-voucher totals read from the operator's "913" SMS messages.
+// E-vouchers read from the operator's "913" SMS messages.
 //
 // The message format is fixed:
 //
@@ -8,7 +8,12 @@
 //
 // Only "Amount is $+..." is summed. The commission line and the balance line are
 // deliberately ignored: adding either would inflate the total.
+//
+// The sender inside the message ("from 252710000040 - mfsuser") is kept
+// internally for matching and server sync, but the app displays every received
+// e-voucher as "You".
 import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:permission_handler/permission_handler.dart';
@@ -16,12 +21,27 @@ import 'package:sqflite/sqflite.dart';
 
 import 'db_schema.dart';
 
-/// The payer the voucher messages are about. Used to match messages by content,
-/// not only by the shortcode they arrived from.
+/// The payer the voucher messages are usually about. Used as a fallback when a
+/// message mentions the payer but its "from ..." part cannot be read.
 const String payerMsisdn = '252710000040';
 
-/// Formats an amount the way the vouchers are written: $245.00
-String money(double value) => '\$${value.toStringAsFixed(2)}';
+/// Formats an amount the way the vouchers are written: $245.00, $1,240.50.
+String money(double value) {
+  final negative = value < 0;
+  final fixed = value.abs().toStringAsFixed(2);
+  final dot = fixed.indexOf('.');
+  final whole = fixed.substring(0, dot);
+  final decimals = fixed.substring(dot + 1);
+
+  final grouped = StringBuffer();
+  for (var i = 0; i < whole.length; i++) {
+    if (i > 0 && (whole.length - i) % 3 == 0) grouped.write(',');
+    grouped.write(whole[i]);
+  }
+  return '${negative ? '-' : ''}\$$grouped.$decimals';
+}
+
+/// "1 visit" / "3 visits".
 
 /// One airtime voucher, parsed out of a single SMS.
 class Voucher {
@@ -29,16 +49,55 @@ class Voucher {
   final double amount;
   final DateTime receivedAt;
 
-  /// True once the website has this voucher. Local totals never depend on it —
-  /// the phone shows what it read, upload or not.
-  final bool synced;
+  /// The customer's number as written in the message, e.g. 252710000040.
+  final String customer;
+
+  /// The customer's label as written in the message, e.g. "mfsuser".
+  final String customerName;
+
+  /// Operator transaction ID from the SMS, used for server-side de-duplication.
+  final String transactionId;
+
+  /// Where the row came from: `sms` or `statement` (imported .xls).
+  final String source;
 
   const Voucher({
     required this.messageId,
     required this.amount,
     required this.receivedAt,
-    this.synced = false,
+    this.customer = '',
+    this.customerName = '',
+    this.transactionId = '',
+    this.source = 'sms',
   });
+
+  /// The app no longer shows customer identities. Every received e-voucher is
+  /// displayed as "You"; the raw sender stays in [customer]/[customerName] for
+  /// matching and server sync.
+  String get displaySender => 'You';
+
+  bool get isImported => source == 'statement' || messageId.startsWith('statement:');
+
+  String get sourceLabel => isImported ? 'IMPORTED' : 'SMS';
+
+
+  Voucher copyWith({
+    double? amount,
+    DateTime? receivedAt,
+    String? customer,
+    String? customerName,
+    String? transactionId,
+    String? source,
+  }) =>
+      Voucher(
+        messageId: messageId,
+        amount: amount ?? this.amount,
+        receivedAt: receivedAt ?? this.receivedAt,
+        customer: customer ?? this.customer,
+        customerName: customerName ?? this.customerName,
+        transactionId: transactionId ?? this.transactionId,
+        source: source ?? this.source,
+      );
 }
 
 /// Parses one 913 message. Returns null when the text is not a voucher message,
@@ -46,10 +105,12 @@ class Voucher {
 Voucher? parseVoucherMessage(String body, {String messageId = ''}) {
   // Only inbound airtime counts. The inbox query also matches messages that just
   // mention the payer, and an outgoing transfer must not inflate the total.
-  if (!body.toLowerCase().contains('you received')) return null;
+  final lower = body.toLowerCase();
+  if (!lower.contains('you received')) return null;
+  if (lower.contains('failed') || lower.contains('not successful')) return null;
 
   final date = RegExp(
-    r'on\s+(\d{2})/(\d{2})/(\d{4})\s+(\d{2}):(\d{2}):(\d{2})',
+    r'on\s+(\d{1,2})/(\d{1,2})/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})',
   ).firstMatch(body);
   final amount = RegExp(
     r'Amount\s+is\s+\$([+-]?[0-9]+(?:\.[0-9]+)?)',
@@ -68,29 +129,67 @@ Voucher? parseVoucherMessage(String body, {String messageId = ''}) {
   final value = double.tryParse(amount.group(1)!);
   if (value == null) return null;
 
+  // "from 252710000040 - mfsuser on ..." - both parts are optional so an
+  // unfamiliar but otherwise valid voucher still counts, under the payer.
+  final from = RegExp(
+    r'from\s+([0-9]{6,15})\s*(?:-\s*([^,\n]{1,50}?))?\s+on\s',
+    caseSensitive: false,
+  ).firstMatch(body);
+
+  var customer = from?.group(1) ?? '';
+  var customerName = _cleanName(from?.group(2) ?? '');
+  if (customer.isEmpty && body.contains(payerMsisdn)) {
+    customer = payerMsisdn;
+  }
+
+  final txn = RegExp(
+    r'TransactionID\s+is\s+([0-9A-Za-z]+)',
+    caseSensitive: false,
+  ).firstMatch(body);
+
   return Voucher(
     messageId: messageId,
     amount: value,
     // The timestamp inside the message is local time on the handset.
     receivedAt: DateTime(year, month, day, hour, minute, second),
+    customer: customer,
+    customerName: customerName,
+    transactionId: txn?.group(1) ?? '',
   );
 }
 
+String _cleanName(String raw) =>
+    raw.replaceAll(RegExp(r'\s+'), ' ').trim().replaceAll(RegExp(r'[.,;:]+$'), '').trim();
+
 /// Local cache of parsed vouchers, keyed by the SMS id so re-reading the inbox
 /// can never double-count a message.
+///
+/// Re-reading updates the stored row as well: that is how a phone upgrading
+/// from an older build backfills the customer of messages it already had.
 class VoucherStore {
   VoucherStore._();
   static final VoucherStore instance = VoucherStore._();
 
   Database? _db;
+  String? _userId;
+
+  void setUser(String? userId) {
+    _userId = userId;
+  }
+
+  String get _owner {
+    final id = _userId;
+    if (id == null || id.isEmpty) {
+      throw StateError('No signed-in user.');
+    }
+    return id;
+  }
 
   Future<Database> get db async {
     if (_db != null) return _db!;
     final dir = await getDatabasesPath();
-    // Same file and version as RecordStore: the schema is shared (db_schema.dart)
-    // so the two stores cannot fight over upgrades.
     _db = await openDatabase(
-      p.join(dir, 'icc_records.db'),
+      p.join(dir, 'evouchers.db'),
       version: kDatabaseVersion,
       onCreate: (database, _) => createSchema(database),
       onUpgrade: (database, from, _) => migrateSchema(database, from),
@@ -98,131 +197,401 @@ class VoucherStore {
     return _db!;
   }
 
-  /// Stores a voucher unless its message was already seen.
-  Future<void> save(Voucher voucher) async {
+  /// First sign-in on an upgraded phone claims vouchers that predate accounts,
+  /// and marks them for upload to the new server.
+  Future<void> claimLegacy(String userId) async {
+    final database = await db;
+    await database.update(
+      'vouchers',
+      {'user_id': userId, 'synced': 0},
+      where: "user_id is null or user_id = ''",
+    );
+    await database.update(
+      'sales',
+      {'user_id': userId, 'synced': 0},
+      where: "user_id is null or user_id = ''",
+    );
+  }
+
+  /// Upserts a batch. Existing rows are refreshed with the newest parse.
+  ///
+  /// A voucher is identified by its operator transaction reference as well as
+  /// the SMS id: that is what stops an imported statement row and its SMS from
+  /// both being counted.
+  Future<void> saveAll(
+    Iterable<Voucher> vouchers, {
+    String? userId,
+    String source = 'sms',
+  }) async {
+    final list = vouchers.toList();
+    if (list.isEmpty) return;
+    final owner = userId ?? _owner;
+    final database = await db;
+
+    final existing = await database.query(
+      'vouchers',
+      columns: ['message_id', 'transaction_ref'],
+      where: 'user_id = ?',
+      whereArgs: [owner],
+    );
+    final refToMessage = <String, String>{};
+    for (final row in existing) {
+      final ref = (row['transaction_ref'] ?? '') as String;
+      if (ref.isNotEmpty) refToMessage[ref] = (row['message_id'] ?? '') as String;
+    }
+
+    final batch = database.batch();
+    for (final v in list) {
+      if (isDuplicateTransaction(v, refToMessage)) {
+        // The same receipt already exists under another local row.
+        continue;
+      }
+      batch.rawInsert(
+        '''insert into vouchers
+             (message_id, amount, received_at, customer, customer_name,
+              user_id, transaction_ref, synced, source)
+           values (?, ?, ?, ?, ?, ?, ?, 0, ?)
+           on conflict(message_id) do update set
+             amount = excluded.amount,
+             received_at = excluded.received_at,
+             customer = excluded.customer,
+             customer_name = excluded.customer_name,
+             transaction_ref = excluded.transaction_ref,
+             source = excluded.source,
+             user_id = coalesce(nullif(vouchers.user_id, ''), excluded.user_id)''',
+        [
+          v.messageId,
+          v.amount,
+          v.receivedAt.toIso8601String(),
+          v.customer,
+          v.customerName,
+          owner,
+          v.transactionId,
+          source,
+        ],
+      );
+      if (v.transactionId.isNotEmpty) {
+        refToMessage[v.transactionId] = v.messageId;
+      }
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Every voucher for the signed-in user, newest first.
+  Future<List<Voucher>> all({String? userId}) async {
+    final owner = userId ?? _owner;
+    final rows = await (await db).query(
+      'vouchers',
+      where: 'user_id = ?',
+      whereArgs: [owner],
+      orderBy: 'received_at desc',
+    );
+    return rows.map(_fromRow).toList();
+  }
+
+  Future<int> count({String? userId}) async {
+    final owner = userId ?? _owner;
+    final r = await (await db).rawQuery(
+      'select count(*) as n from vouchers where user_id = ?',
+      [owner],
+    );
+    return (r.first['n'] as int?) ?? 0;
+  }
+
+  Future<List<Voucher>> unsynced({String? userId, int limit = 200}) async {
+    final owner = userId ?? _owner;
+    final rows = await (await db).query(
+      'vouchers',
+      where: 'user_id = ? and synced = 0',
+      whereArgs: [owner],
+      orderBy: 'received_at asc',
+      limit: limit,
+    );
+    return rows.map(_fromRow).toList();
+  }
+
+  Future<void> markSynced(Iterable<String> messageIds) async {
+    final ids = messageIds.toList();
+    if (ids.isEmpty) return;
+    final database = await db;
+    final batch = database.batch();
+    for (final id in ids) {
+      batch.update('vouchers', {'synced': 1}, where: 'message_id = ?', whereArgs: [id]);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// A transaction pulled from the server, already known to the backend.
+  Future<void> insertServerVoucher(Voucher voucher, {String source = 'sms'}) async {
     await (await db).insert(
       'vouchers',
       {
         'message_id': voucher.messageId,
         'amount': voucher.amount,
         'received_at': voucher.receivedAt.toIso8601String(),
+        'customer': voucher.customer,
+        'customer_name': voucher.customerName,
+        'user_id': _owner,
+        'transaction_ref': voucher.transactionId,
+        'synced': 1,
+        'source': source,
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
   }
 
-  /// Vouchers the website has not seen yet.
-  Future<List<Voucher>> pending() async {
+  // --------------------------------------------------------------- sales
+  Future<void> saveSales(Iterable<Sale> sales, {String? userId}) async {
+    final list = sales.toList();
+    if (list.isEmpty) return;
+    final owner = userId ?? _owner;
+    final database = await db;
+    final batch = database.batch();
+    for (final s in list) {
+      batch.rawInsert(
+        '''insert into sales
+             (message_id, user_id, amount, occurred_at, customer, synced)
+           values (?, ?, ?, ?, ?, 0)
+           on conflict(message_id) do update set
+             amount = excluded.amount,
+             occurred_at = excluded.occurred_at,
+             customer = excluded.customer,
+             user_id = coalesce(nullif(sales.user_id, ''), excluded.user_id)''',
+        [
+          s.messageId,
+          owner,
+          s.amount,
+          s.occurredAt.toIso8601String(),
+          s.customer,
+        ],
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<List<Sale>> allSales({String? userId}) async {
+    final owner = userId ?? _owner;
     final rows = await (await db).query(
-      'vouchers',
-      where: 'synced = 0',
-      orderBy: 'received_at asc',
+      'sales',
+      where: 'user_id = ?',
+      whereArgs: [owner],
+      orderBy: 'occurred_at desc',
     );
-    return rows
-        .map((r) => Voucher(
-              messageId: (r['message_id'] ?? '') as String,
-              amount: (r['amount'] as num?)?.toDouble() ?? 0,
-              receivedAt: DateTime.tryParse((r['received_at'] ?? '') as String) ??
-                  DateTime.now(),
-            ))
-        .toList();
+    return rows.map(_saleFromRow).toList();
   }
 
-  Future<void> markSynced(String messageId) async {
-    await (await db).update(
-      'vouchers',
-      {'synced': 1},
-      where: 'message_id = ?',
-      whereArgs: [messageId],
+  Future<List<Sale>> unsyncedSales({String? userId, int limit = 200}) async {
+    final owner = userId ?? _owner;
+    final rows = await (await db).query(
+      'sales',
+      where: 'user_id = ? and synced = 0',
+      whereArgs: [owner],
+      orderBy: 'occurred_at asc',
+      limit: limit,
     );
+    return rows.map(_saleFromRow).toList();
   }
 
-  Future<int> unsentCount() async {
-    final r = await (await db).rawQuery('select count(*) as n from vouchers where synced = 0');
-    return (r.first['n'] as int?) ?? 0;
+  Future<void> markSalesSynced(Iterable<String> messageIds) async {
+    final ids = messageIds.toList();
+    if (ids.isEmpty) return;
+    final database = await db;
+    final batch = database.batch();
+    for (final id in ids) {
+      batch.update('sales', {'synced': 1}, where: 'message_id = ?', whereArgs: [id]);
+    }
+    await batch.commit(noResult: true);
   }
 
-  Future<List<Voucher>> all() async {
-    final rows = await (await db).query('vouchers', orderBy: 'received_at desc');
-    return rows
-        .map((r) => Voucher(
-              messageId: (r['message_id'] ?? '') as String,
-              amount: (r['amount'] as num?)?.toDouble() ?? 0,
-              receivedAt: DateTime.tryParse((r['received_at'] ?? '') as String) ??
-                  DateTime.now(),
-              synced: (r['synced'] as int? ?? 0) == 1,
-            ))
-        .toList();
+  Future<void> insertServerSale(Sale sale) async {
+    await (await db).insert(
+      'sales',
+      {
+        'message_id': sale.messageId,
+        'user_id': _owner,
+        'amount': sale.amount,
+        'occurred_at': sale.occurredAt.toIso8601String(),
+        'customer': sale.customer,
+        'synced': 1,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
   }
 }
 
-/// Totals for the sheet: today, this month, and per-day amounts for the chart.
-class VoucherSummary {
-  final double today;
-  final double month;
-  final int todayCount;
-  final int monthCount;
-  final Map<int, double> byDay; // day of month -> amount
+/// True when this receipt already exists locally under a different SMS id.
+/// Used so an imported statement row and its SMS never both count.
+bool isDuplicateTransaction(Voucher voucher, Map<String, String> refToMessage) {
+  if (voucher.transactionId.isEmpty) return false;
+  final other = refToMessage[voucher.transactionId];
+  return other != null && other != voucher.messageId;
+}
 
-  const VoucherSummary({
-    required this.today,
-    required this.month,
-    required this.todayCount,
-    required this.monthCount,
-    required this.byDay,
+Voucher _fromRow(Map<String, Object?> r) => Voucher(      messageId: (r['message_id'] ?? '') as String,
+      amount: (r['amount'] as num?)?.toDouble() ?? 0,
+      receivedAt:
+          DateTime.tryParse((r['received_at'] ?? '') as String) ?? DateTime.now(),
+      customer: (r['customer'] ?? '') as String,
+      customerName: (r['customer_name'] ?? '') as String,
+      transactionId: (r['transaction_ref'] ?? '') as String,
+      source: (r['source'] ?? 'sms') as String,
+    );
+
+Sale _saleFromRow(Map<String, Object?> r) => Sale(
+      messageId: (r['message_id'] ?? '') as String,
+      amount: (r['amount'] as num?)?.toDouble() ?? 0,
+      occurredAt:
+          DateTime.tryParse((r['occurred_at'] ?? '') as String) ?? DateTime.now(),
+      customer: (r['customer'] ?? '') as String,
+    );
+
+/// One airtime sale sent from the phone.
+class Sale {
+  final String messageId;
+  final double amount;
+  final DateTime occurredAt;
+  final String customer;
+
+  const Sale({
+    required this.messageId,
+    required this.amount,
+    required this.occurredAt,
+    this.customer = '',
   });
 }
 
-VoucherSummary summariseVouchers(List<Voucher> vouchers, {DateTime? now}) {
-  final today = now ?? DateTime.now();
-  final startOfToday = DateTime(today.year, today.month, today.day);
+/// Parses: "You sell $+0.50 of airtime to 717964546 on 29-11-2026 at 11:14:41
+/// New EVC balance is $+3.85."
+Sale? parseSaleMessage(String body, {String messageId = ''}) {
+  final lower = body.toLowerCase();
+  if (!lower.contains('you sell') && !lower.contains('you sold')) return null;
+  if (lower.contains('failed') || lower.contains('not successful')) return null;
 
-  var todayTotal = 0.0;
-  var monthTotal = 0.0;
-  var todayCount = 0;
-  var monthCount = 0;
-  final byDay = <int, double>{};
+  final amount = RegExp(
+    r'You\s+(?:sell|sold)\s+\$\s*\+?([0-9]+(?:\.[0-9]+)?)\s+of\s+airtime',
+    caseSensitive: false,
+  ).firstMatch(body);
+  final date = RegExp(
+    r'on\s+(\d{1,2})-(\d{1,2})-(\d{4})\s+at\s+(\d{1,2}):(\d{2}):(\d{2})',
+    caseSensitive: false,
+  ).firstMatch(body);
+  final customer = RegExp(
+    r'airtime\s+to\s+([0-9]{6,15})',
+    caseSensitive: false,
+  ).firstMatch(body);
 
-  for (final v in vouchers) {
-    if (v.receivedAt.year != today.year || v.receivedAt.month != today.month) {
-      continue;
-    }
-    monthTotal += v.amount;
-    monthCount += 1;
-    byDay[v.receivedAt.day] = (byDay[v.receivedAt.day] ?? 0) + v.amount;
+  if (amount == null || date == null) return null;
+  final value = double.tryParse(amount.group(1)!);
+  if (value == null) return null;
 
-    if (!v.receivedAt.isBefore(startOfToday) &&
-        v.receivedAt.isBefore(startOfToday.add(const Duration(days: 1)))) {
-      todayTotal += v.amount;
-      todayCount += 1;
-    }
-  }
-
-  return VoucherSummary(
-    today: todayTotal,
-    month: monthTotal,
-    todayCount: todayCount,
-    monthCount: monthCount,
-    byDay: byDay,
+  return Sale(
+    messageId: messageId,
+    amount: value,
+    occurredAt: DateTime(
+      int.parse(date.group(3)!),
+      int.parse(date.group(2)!),
+      int.parse(date.group(1)!),
+      int.parse(date.group(4)!),
+      int.parse(date.group(5)!),
+      int.parse(date.group(6)!),
+    ),
+    customer: customer?.group(1) ?? '',
   );
 }
+
+// =============================================================================
+// totals and reports
+// =============================================================================
+
+bool sameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
+int daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
+
+List<Voucher> vouchersInMonth(Iterable<Voucher> all, int year, int month) =>
+    all.where((v) => v.receivedAt.year == year && v.receivedAt.month == month).toList();
+
+List<Voucher> vouchersOnDay(Iterable<Voucher> all, DateTime day) =>
+    all.where((v) => sameDay(v.receivedAt, day)).toList();
+
+/// Totals for one calendar month, chart-ready.
+class MonthReport {
+  final int year;
+  final int month;
+  final double total;
+  final int count;
+  final Map<int, double> byDay;
+  final Map<int, int> byDayCount;
+
+  const MonthReport({
+    required this.year,
+    required this.month,
+    required this.total,
+    required this.count,
+    required this.byDay,
+    required this.byDayCount,
+  });
+
+  int get days => daysInMonth(year, month);
+
+  double get averagePerDay => total / days;
+
+  double get averagePerVoucher => count == 0 ? 0 : total / count;
+
+  static MonthReport empty(int year, int month) => MonthReport(
+        year: year,
+        month: month,
+        total: 0,
+        count: 0,
+        byDay: const {},
+        byDayCount: const {},
+      );
+}
+
+MonthReport buildMonthReport(Iterable<Voucher> all, int year, int month) {
+  final vouchers = vouchersInMonth(all, year, month);
+  var total = 0.0;
+  final byDay = <int, double>{};
+  final byDayCount = <int, int>{};
+
+  for (final v in vouchers) {
+    total += v.amount;
+    byDay[v.receivedAt.day] = (byDay[v.receivedAt.day] ?? 0) + v.amount;
+    byDayCount[v.receivedAt.day] = (byDayCount[v.receivedAt.day] ?? 0) + 1;
+  }
+
+  return MonthReport(
+    year: year,
+    month: month,
+    total: total,
+    count: vouchers.length,
+    byDay: byDay,
+    byDayCount: byDayCount,
+  );
+}
+
+// =============================================================================
+// inbox
+// =============================================================================
 
 /// What a read of the inbox produced.
 ///
 /// [unrecognised] holds short snippets of messages from the sender that did NOT
-/// parse — the fastest way to see why an app total disagrees with the phone.
+/// parse - the fastest way to see why an app total disagrees with the phone.
 class SmsSyncResult {
   final int read;
   final int parsed;
+  final int sales;
   final List<String> unrecognised;
 
   const SmsSyncResult({
     required this.read,
     required this.parsed,
+    this.sales = 0,
     required this.unrecognised,
   });
 
-  static const empty = SmsSyncResult(read: 0, parsed: 0, unrecognised: []);
+  static const empty = SmsSyncResult(read: 0, parsed: 0, sales: 0, unrecognised: []);
 }
 
 /// Reads the inbox through the native channel in MainActivity.
@@ -233,7 +602,7 @@ class SmsInbox {
   static const _channel = MethodChannel('icc_record_scanner/sms');
 
   /// Asks for READ_SMS. Android rates it high-trust, so this is only called when
-  /// the user actually opens the E-voucher sheet.
+  /// the user actually opens the E-voucher screen.
   Future<bool> ensurePermission() async {
     final status = await Permission.sms.status;
     if (status.isGranted) return true;
@@ -243,54 +612,60 @@ class SmsInbox {
   }
 
   /// Every message from [senders] OR whose body mentions [bodyContains], newest
-  /// first. Matching on the payer inside the text matters: restricting to the
-  /// sender code alone misses messages that arrive from another shortcode.
+  /// first. There is deliberately no cap: old vouchers are as valuable as new
+  /// ones for the monthly reports.
   Future<List<Map<String, dynamic>>> read({
     List<String> senders = const ['913'],
     String? bodyContains = payerMsisdn,
-    int limit = 2000,
   }) async {
     final rows = await _channel.invokeMethod<List<dynamic>>('readVouchers', {
       'senders': senders,
       'bodyContains': bodyContains,
-      'limit': limit,
     });
     return (rows ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
   }
 
-  /// Reads, parses and caches. Reports how many messages were read, how many
-  /// were recognised as vouchers, and a few snippets of the ones that were not —
-  /// a zero or a gap here is the quickest way to spot a permission problem or a
-  /// message format this parser does not know yet.
+  /// Reads, parses and caches the whole inbox. Reports how many messages were
+  /// read, how many were recognised as vouchers, and a few snippets of the ones
+  /// that were not - a zero or a gap here is the quickest way to spot a
+  /// permission problem or a message format this parser does not know yet.
   Future<SmsSyncResult> sync({
+    required String userId,
     List<String> senders = const ['913'],
     String? bodyContains = payerMsisdn,
   }) async {
     final messages = await read(senders: senders, bodyContains: bodyContains);
-    var parsed = 0;
+    final vouchers = <Voucher>[];
+    final sales = <Sale>[];
     final unrecognised = <String>[];
 
     for (final m in messages) {
       final body = (m['body'] ?? '') as String;
-      final voucher = parseVoucherMessage(
-        body,
-        messageId: (m['id'] ?? '').toString(),
-      );
-      if (voucher == null) {
-        if (unrecognised.length < 5) {
-          unrecognised.add(body.length > 160 ? '${body.substring(0, 160)}…' : body);
-        }
+      final id = (m['id'] ?? '').toString();
+      final voucher = parseVoucherMessage(body, messageId: id);
+      if (voucher != null) {
+        vouchers.add(voucher);
         continue;
       }
-      await VoucherStore.instance.save(voucher);
-      parsed += 1;
+      final sale = parseSaleMessage(body, messageId: id);
+      if (sale != null) {
+        sales.add(sale);
+        continue;
+      }
+      if (unrecognised.length < 5) {
+        unrecognised.add(body.length > 160 ? '${body.substring(0, 160)}...' : body);
+      }
     }
+
+    await VoucherStore.instance.saveAll(vouchers, userId: userId);
+    await VoucherStore.instance.saveSales(sales, userId: userId);
 
     return SmsSyncResult(
       read: messages.length,
-      parsed: parsed,
+      parsed: vouchers.length,
+      sales: sales.length,
       unrecognised: unrecognised,
     );
   }
