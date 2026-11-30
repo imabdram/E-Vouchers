@@ -97,3 +97,6 @@ android/.kotlin/
 
 # Headless-browser scratch
 .edge-profile/
+
+# Gradle reports
+/android/build/
