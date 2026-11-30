@@ -47,7 +47,7 @@ meRouter.get('/summary', asyncHandler(async (req, res) => {
 meRouter.get('/transactions', asyncHandler(async (req, res) => {
   const range = resolveRange(req.query);
   const kind = ['evoucher', 'sale'].includes(String(req.query.kind)) ? String(req.query.kind) : null;
-  const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 1000);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 5000);
 
   const params = [req.user.id, range.startUtc, range.endUtc];
   let kindSql = '';
