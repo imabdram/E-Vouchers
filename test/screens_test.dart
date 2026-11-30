@@ -139,7 +139,9 @@ void main() {
     expect(find.text('v$appVersion'), findsOneWidget);
     expect(find.textContaining(supportPhone1), findsOneWidget);
     expect(find.textContaining(supportPhone2), findsOneWidget);
-    expect(find.text('Log out'), findsOneWidget);
+    // The offline edition has no account, so there is nothing to log out of.
+    expect(find.text('Log out'), findsNothing);
+    expect(find.textContaining('Offline edition'), findsWidgets);
   });
 
   test('goal: per-day amount counts today plus the remaining days', () {

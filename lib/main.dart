@@ -30,6 +30,8 @@ void main() async {
 }
 
 /// Offline edition: opens straight to the dashboard. No login, no server.
+/// Its package id is com.evouchers.app.offline, so it installs beside the
+/// online app instead of replacing it.
 class OfflineApp extends StatelessWidget {
   const OfflineApp({super.key});
 
@@ -39,7 +41,7 @@ class OfflineApp extends StatelessWidget {
       title: 'E-Vouchers Offline',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
-      home: const HomeShell(offline: true),
+      home: HomeShell(offline: true, api: ApiClient(baseUrl: '')),
     );
   }
 }
@@ -117,10 +119,12 @@ class HomeShell extends StatefulWidget {
     super.key,
     this.session,
     this.offline = false,
+    this.api,
   });
 
   final SessionController? session;
   final bool offline;
+  final ApiClient? api;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -146,7 +150,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final userId = widget.offline ? 'local' : widget.session!.user!.id;
     _state = AppState(
       userId: userId,
-      api: widget.session?.api,
+      api: widget.session?.api ?? widget.api,
       offline: widget.offline,
     )..refresh();
     _goal = GoalController(userId: userId)..load();

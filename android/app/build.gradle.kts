@@ -1,4 +1,5 @@
 import java.io.FileInputStream
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -29,7 +30,18 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.evouchers.app"
+        // The offline edition is a separate app so both can live on one phone:
+        //   flutter build apk --release --dart-define=OFFLINE=true
+        val offlineBuild = ((project.findProperty("dart-defines") as String?) ?: "")
+            .split(",")
+            .filter { it.isNotBlank() }
+            .any { encoded ->
+                runCatching {
+                    String(Base64.getDecoder().decode(encoded.trim())) == "OFFLINE=true"
+                }.getOrDefault(false)
+            }
+
+        applicationId = if (offlineBuild) "com.evouchers.app.offline" else "com.evouchers.app"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

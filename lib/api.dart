@@ -64,11 +64,12 @@ class User {
 
 class ApiClient {
   ApiClient({
-    this.baseUrl = const String.fromEnvironment(
-      'API_BASE_URL',
-      defaultValue: 'http://10.0.2.2:8787',
-    ),
-  });
+    String? baseUrl,
+  }) : baseUrl = baseUrl ??
+            const String.fromEnvironment(
+              'API_BASE_URL',
+              defaultValue: 'http://10.0.2.2:8787',
+            );
 
   final String baseUrl;
   String? token;

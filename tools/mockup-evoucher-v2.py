@@ -557,6 +557,141 @@ def frame(img, label):
     return tile
 
 
+def screen_customers():
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+    status(d)
+    header(d, "Customers", "Your customers", "Built from the sale messages you sent", "search")
+
+    # Sales totals for the top of the screen.
+    half = (W - 48) / 2
+    for i, (cap, val, sub) in enumerate(
+            [("SALES TODAY", "$86.50", "14 sales"),
+             ("SALES THIS MONTH", "$1,204.00", "187 sales")]):
+        x = 16 + i * (half + 16)
+        rrect(d, (x, 104, x + half, 214), 16, fill=WHITE, outline=LINE)
+        rrect(d, (x + 12, 116, x + 40, 144), 9, fill=RED_SOFT)
+        icon(d, "chart", x + 26, 130, 12, RED, 2)
+        text(d, (x + 12, 152), cap, F_LABEL, MUTED)
+        text(d, (x + 12, 168), val, F_TITLE, INK)
+        text(d, (x + 12, 196), sub, F_TINY, MUTED)
+
+    # Rank by
+    text(d, (20, 228), "RANK BY", F_LABEL, MUTED)
+    x = 78
+    for name, active in (("Money", True), ("Visits", False)):
+        wch = 8 * len(name) + 26
+        rrect(d, (x, 222, x + wch, 250), 12, fill=INK if active else WHITE,
+              outline=None if active else LINE)
+        text(d, (x + wch / 2, 230), name, F_SMALL, WHITE if active else MUTED, anchor="ma")
+        x += wch + 7
+
+    # Top 3 podium cards.
+    money_list = [("CA", "Abdi.karim", "$312.00", "27 sales", True),
+                  ("HO", "Hodan.ali", "$268.50", "41 sales", False),
+                  ("FA", "Fatima", "$190.00", "19 sales", False)]
+    y = 262
+    for initial, name, amount, count, first in money_list:
+        rrect(d, (16, y, W - 16, y + 62), 14,
+              fill=RED_SOFT if first else WHITE,
+              outline=None if first else LINE)
+        if first:
+            rrect(d, (W - 46, y + 10, W - 24, y + 32), 8, fill=RED)
+            text(d, (W - 35, y + 14), "1", F_SMALL, WHITE, anchor="ma")
+        else:
+            rrect(d, (W - 46, y + 10, W - 24, y + 32), 8, fill=WHITE)
+            text(d, (W - 35, y + 14), "2" if amount == "$268.50" else "3", F_SMALL, MUTED, anchor="ma")
+        d.ellipse((30, y + 12, 68, y + 50), fill=WHITE if first else BG)
+        text(d, (49, y + 24), initial, F_SMALL, RED, anchor="ma")
+        text(d, (80, y + 13), name, F_ROW, INK)
+        text(d, (80, y + 32), f"2526 1111 1111  ·  {count}", F_TINY, MUTED)
+        text(d, (W - 58, y + 13), amount, F_MONEY, INK, anchor="ra")
+        y += 70
+
+    text(d, (20, 482), "Most frequent", F_H, INK)
+    text(d, (W - 20, 486), "Hodan.ali · 41 sales", F_SMALL, MUTED, anchor="ra")
+
+    # Ranking table.
+    rows = [("1", "HO", "Hodan.ali", "41 sales", "$268.50"),
+            ("2", "CA", "Abdi.karim", "27 sales", "$312.00"),
+            ("3", "FA", "Fatima", "19 sales", "$190.00"),
+            ("4", "YU", "Yusuf.ali", "12 sales", "$96.00")]
+    y = 504
+    for rank, initials, name, count, amount in rows:
+        rrect(d, (16, y, W - 16, y + 58), 13, fill=WHITE, outline=LINE)
+        text(d, (30, y + 22), rank, F_TINY, MUTED)
+        d.ellipse((42, y + 14, 72, y + 44), fill=RED_SOFT)
+        text(d, (57, y + 22), initials, F_LABEL, RED, anchor="ma")
+        text(d, (82, y + 12), name, F_ROW, INK)
+        text(d, (82, y + 30), f"4 sales · last 29 Nov", F_TINY, MUTED) if name == "Hodan.ali" else text(d, (82, y + 30), count, F_TINY, MUTED)
+        text(d, (W - 30, y + 12), amount, F_MONEY, INK, anchor="ra")
+        text(d, (W - 30, y + 32), count, F_TINY, MUTED, anchor="ra")
+        y += 64
+
+    text(d, (20, y + 6), "Swipe or tap a customer to see every sale.", F_TINY, MUTED)
+
+    bottom_nav(d, 3)
+    return img
+
+
+def screen_menu_v2():
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+    status(d)
+    d.rectangle((W * 0.36, 0, W, H), fill=(0, 0, 0))
+    # menu panel
+    rrect(d, (0, 0, W * 0.78, H), 0, fill=WHITE)
+
+    panel_w = W * 0.78
+    d.ellipse((18, 30, 74, 86), fill=RED_SOFT)
+    text(d, (46, 44), "Y", F_H, RED, anchor="ma")
+    text(d, (88, 34), "yacquub", F_H, INK)
+    text(d, (88, 58), "Signed in", F_TINY, MUTED)
+
+    d.line((0, 104, panel_w, 104), fill=LINE)
+
+    items = [("Customers", RED, True), ("Change password", INK, False)]
+    y = 116
+    for name, color, active in items:
+        if active:
+            rrect(d, (12, y - 6, panel_w - 12, y + 34), 11, fill=RED_SOFT)
+        icon(d, "list", 30, y + 14, 14, RED if active else INK, 1.8)
+        text(d, (48, y + 4), name, F_BODY, RED if active else INK)
+        y += 44
+
+    y += 8
+    text(d, (24, y), "ABOUT", F_LABEL, MUTED)
+    y += 16
+    rrect(d, (12, y, panel_w - 12, y + 150), 14, fill=BG)
+    rrect(d, (24, y + 12, 54, y + 42), 9, fill=RED_SOFT)
+    text(d, (39, y + 18), "E", F_SMALL, RED, anchor="ma")
+    text(d, (64, y + 14), "E-Vouchers", F_BODY, INK)
+    text(d, (panel_w - 24, y + 16), "v1.0.0", F_TINY, MUTED, anchor="ra")
+    text(d, (24, y + 52), "Daily and monthly totals read from", F_TINY, MUTED)
+    text(d, (24, y + 68), "the 913 SMS on this phone.", F_TINY, MUTED)
+    icon(d, "update", 32, y + 96, 12, RED, 1.6) if False else None
+    icon(d, "search", 32, y + 96, 12, RED, 1.6)
+    text(d, (44, y + 88), "Contact", F_LABEL, MUTED)
+    text(d, (24, y + 106), "0717102026", F_SMALL, INK)
+    text(d, (24, y + 124), "0716408296", F_SMALL, INK)
+
+    d.line((0, H - 90, panel_w, H - 90), fill=LINE)
+    rrect(d, (18, H - 72, panel_w - 18, H - 30), 13, fill=WHITE, outline=RED)
+    text(d, (panel_w / 2, H - 61), "Log out", F_SMALL, RED, anchor="ma")
+
+
+def screen_monthly_nav():
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+    status(d)
+    header(d, "Monthly report", "November 2026", "E-vouchers received this month", "share")
+    text(d, (20, 150), "Same layout as now:", F_BODY, INK)
+    text(d, (20, 172), "• total, vouchers, averages", F_SMALL, MUTED)
+    text(d, (20, 190), "• daily chart", F_SMALL, MUTED)
+    text(d, (20, 208), "• senders with their totals", F_SMALL, MUTED)
+    bottom_nav(d, 2)
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     screens = [

@@ -207,35 +207,64 @@ class AppMenuDrawer extends StatelessWidget {
               ),
             ),
 
-            // ------------------------------------------------------- logout
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
-              child: SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.brand,
-                    side: const BorderSide(color: AppColors.brandSoftDarker),
-                    minimumSize: const Size.fromHeight(46),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(13),
-                    ),
+            // ------------------------------------------------- offline note
+            if (offline)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.bg,
+                    borderRadius: BorderRadius.circular(13),
                   ),
-                  onPressed: () {
-                    Navigator.pop(context);
-                    if (session != null && !offline) {
-                      session!.logout();
-                    }
-                  },
-                  icon: const Icon(Icons.logout_rounded, size: 18),
-                  label: const Text(
-                    'Log out',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.cloud_off_rounded, size: 17, color: AppColors.muted),
+                      SizedBox(width: 9),
+                      Expanded(
+                        child: Text(
+                          'Offline edition — no account and no server. '
+                          'Everything stays on this phone.',
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.35,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.brand,
+                      side: const BorderSide(color: AppColors.brandSoftDarker),
+                      minimumSize: const Size.fromHeight(46),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      session?.logout();
+                    },
+                    icon: const Icon(Icons.logout_rounded, size: 18),
+                    label: const Text(
+                      'Log out',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),
