@@ -8,6 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "preview:reports": "node scripts/preview-reports.mjs",
     "dev": "node --watch server/index.js",
     "dev:admin": "vite --config admin/vite.config.js",
     "build": "vite build --config admin/vite.config.js",
@@ -37,3 +38,4 @@
     "vite": "^7.1.0"
   }
 }
+

@@ -164,9 +164,9 @@ export const api = {
     return request(`/admin/users/${encodeURIComponent(id)}`, { signal });
   },
 
-  reports({ range, userId = '', kind = '', granularity = 'day' } = {}, signal) {
+  reports({ range, userId = '', kind = '', granularity = 'day', limit = 200 } = {}, signal) {
     return request(
-      `/admin/reports?${rangeQuery(range, { userId, kind, granularity })}`,
+      `/admin/reports?${rangeQuery(range, { userId, kind, granularity, limit })}`,
       { signal },
     );
   },

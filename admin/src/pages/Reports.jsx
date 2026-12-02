@@ -14,6 +14,7 @@ import {
   buildBuckets,
   downloadCsv,
   formatBucketFull,
+  formatDate,
   formatDateTime,
   formatDayLabel,
   formatMoney,
@@ -24,6 +25,7 @@ import {
   isDateOnly,
   kindLabel,
   sourceLabel,
+  todayISO,
 } from '../format';
 
 const GRANULARITIES = [
@@ -36,6 +38,19 @@ const KINDS = [
   { value: 'all', label: 'All' },
   { value: 'evoucher', label: 'E-voucher' },
   { value: 'sale', label: 'Sales' },
+];
+
+const RANKING_LIMITS = [
+  { value: 5, label: 'Top 5' },
+  { value: 10, label: 'Top 10' },
+  { value: 25, label: 'Top 25' },
+];
+
+const ROW_LIMITS = [
+  { value: 200, label: '200 rows' },
+  { value: 500, label: '500 rows' },
+  { value: 1000, label: '1000 rows' },
+  { value: 2000, label: '2000 rows' },
 ];
 
 function readInitialRange(params) {
@@ -79,6 +94,105 @@ function Segmented({ label, value, options, onChange }) {
   );
 }
 
+/** Ranking block: top payers and the most frequent customers side by side. */
+function CustomerRanking({ customers, limit, onLimit, onSearch }) {
+  const rows = useMemo(() => {
+    const alive = (customers || []).filter((row) => row.key && row.key !== 'unknown');
+    return {
+      payers: [...alive].sort((a, b) => b.total - a.total).slice(0, limit),
+      frequent: [...alive].sort((a, b) => b.count - a.count).slice(0, limit),
+    };
+  }, [customers, limit]);
+
+  const empty = rows.payers.length === 0;
+
+  return (
+    <Card
+      title="Customers"
+      subtitle="Ranked from the sale messages in this period."
+      actions={
+        <Segmented label="How many" value={limit} options={RANKING_LIMITS} onChange={onLimit} />
+      }
+      bodyClassName="ranking-body"
+    >
+      {empty ? (
+        <div className="empty-state">
+          <span className="empty-state-icon" aria-hidden="true">
+            <Icon name="users" size={24} />
+          </span>
+          <strong>No customers in this period</strong>
+          <p>Customers appear here once sale messages are recorded.</p>
+        </div>
+      ) : (
+        <div className="ranking-grid">
+          <section className="ranking-panel">
+            <header className="ranking-head">
+              <span className="ranking-title">Top payers</span>
+              <span className="card-hint">Highest total</span>
+            </header>
+            <ol className="ranking-list">
+              {rows.payers.map((row, index) => (
+                <li key={`payer-${row.key}`}>
+                  <button
+                    type="button"
+                    className="ranking-row"
+                    onClick={() => onSearch(row.name || row.number || row.key)}
+                  >
+                    <span className={`ranking-rank ${index === 0 ? 'is-first' : ''}`}>
+                      {index + 1}
+                    </span>
+                    <span className="avatar avatar-sm" aria-hidden="true">
+                      {initials(row.name || row.number || row.key)}
+                    </span>
+                    <span className="ranking-copy">
+                      <strong>{row.name || row.number || 'Unknown customer'}</strong>
+                      <small>
+                        {formatNumber(row.count)} sale{Number(row.count) === 1 ? '' : 's'}
+                        {row.lastAt ? ` · last ${formatDate(row.lastAt)}` : ''}
+                      </small>
+                    </span>
+                    <span className="ranking-amount">{formatMoney(row.total)}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <section className="ranking-panel">
+            <header className="ranking-head">
+              <span className="ranking-title">Most frequent</span>
+              <span className="card-hint">Most purchases</span>
+            </header>
+            <ol className="ranking-list">
+              {rows.frequent.map((row, index) => (
+                <li key={`frequent-${row.key}`}>
+                  <button
+                    type="button"
+                    className="ranking-row"
+                    onClick={() => onSearch(row.name || row.number || row.key)}
+                  >
+                    <span className={`ranking-rank ${index === 0 ? 'is-first' : ''}`}>
+                      {index + 1}
+                    </span>
+                    <span className="avatar avatar-sm" aria-hidden="true">
+                      {initials(row.name || row.number || row.key)}
+                    </span>
+                    <span className="ranking-copy">
+                      <strong>{row.name || row.number || 'Unknown customer'}</strong>
+                      <small>{formatMoney(row.total)} in total</small>
+                    </span>
+                    <span className="ranking-count">{formatNumber(row.count)}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export default function Reports() {
   const [searchParams] = useSearchParams();
   const initialUserId = searchParams.get('userId') || '';
@@ -93,36 +207,30 @@ export default function Reports() {
   const [userId, setUserId] = useState(initialUserId);
   const [kind, setKind] = useState(initialKind);
   const [granularity, setGranularity] = useState(initialGranularity);
+  const [rowLimit, setRowLimit] = useState(200);
+  const [rankLimit, setRankLimit] = useState(5);
+  const [search, setSearch] = useState('');
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [flash, setFlash] = useState('');
-  const [users, setUsers] = useState([]);
-  const [usersLoading, setUsersLoading] = useState(true);
-  const [usersError, setUsersError] = useState('');
   const [userDetail, setUserDetail] = useState(null);
   const [userDetailError, setUserDetailError] = useState('');
+  const [todaySummary, setTodaySummary] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    setUsersLoading(true);
-    setUsersError('');
     api
-      .users({ range: { preset: 'month' } }, controller.signal)
+      .reports({ range: { preset: 'today' } }, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setUsers(data?.users || []);
+        if (!controller.signal.aborted) setTodaySummary(data?.totals || null);
       })
-      .catch((requestError) => {
-        if (!controller.signal.aborted && !isAbortError(requestError)) {
-          setUsersError(requestError?.message || 'Could not load the user list.');
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setUsersLoading(false);
+      .catch(() => {
+        // A missing "today" figure only hides one chip; it never blocks the page.
       });
     return () => controller.abort();
-  }, []);
+  }, [reloadKey]);
 
   useEffect(() => {
     if (!userId) {
@@ -160,6 +268,7 @@ export default function Reports() {
           userId,
           kind: kind === 'all' ? '' : kind,
           granularity,
+          limit: rowLimit,
         },
         controller.signal,
       )
@@ -176,10 +285,9 @@ export default function Reports() {
       });
 
     return () => controller.abort();
-  }, [range, userId, kind, granularity, reloadKey]);
+  }, [range, userId, kind, granularity, rowLimit, reloadKey]);
 
-  const selectedUser =
-    userDetail?.user || users.find((user) => user.id === userId) || null;
+  const selectedUser = userDetail?.user || null;
 
   const activeGranularity = report?.filters?.granularity || granularity;
   const activeKind = report?.filters?.kind || (kind === 'all' ? null : kind);
@@ -210,6 +318,7 @@ export default function Reports() {
   const breakdownRows = chartData.map((row) => ({
     ...row,
     totalCount: row.evoucher + row.sale,
+    totalValue: row.evoucherTotal + row.saleTotal,
   }));
 
   const totals = report?.totals || {
@@ -219,17 +328,28 @@ export default function Reports() {
   const totalTransactions =
     (Number(totals.evoucher?.count) || 0) + (Number(totals.sale?.count) || 0);
   const rangeLabel = formatRange(report?.range);
-  const transactions = report?.transactions || [];
+  const isMonthPreset = range.preset === 'month';
 
-  const userOptions = useMemo(() => {
-    if (userId && !users.some((user) => user.id === userId)) {
-      return [
-        ...users,
-        { id: userId, username: selectedUser?.username || 'Selected user' },
-      ];
-    }
-    return users;
-  }, [users, userId, selectedUser]);
+  const customers = report?.customers || [];
+  const perUser = report?.perUser || [];
+
+  const allTransactions = report?.transactions || [];
+  const query = search.trim().toLowerCase();
+  const transactions = useMemo(() => {
+    if (!query) return allTransactions;
+    return allTransactions.filter((row) =>
+      [
+        row.customer,
+        row.customer_name,
+        row.username,
+        row.transaction_ref,
+        kindLabel(row.kind),
+        sourceLabel(row.source),
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(query)),
+    );
+  }, [allTransactions, query]);
 
   function handleExport() {
     if (!transactions.length || !report?.range) return;
@@ -249,6 +369,108 @@ export default function Reports() {
     );
     setFlash(`Exported ${formatNumber(rows.length)} transactions to CSV.`);
   }
+
+  function handleExportCustomers() {
+    if (!customers.length || !report?.range) return;
+    const rows = [...customers]
+      .sort((a, b) => b.total - a.total)
+      .map((row) => [
+        row.name || row.number || row.key,
+        row.number || '',
+        Number(row.count) || 0,
+        Number(row.total || 0).toFixed(2),
+      ]);
+    downloadCsv(
+      `evouchers-customers-${report.range.from}-to-${report.range.to}.csv`,
+      ['Customer', 'Number', 'Sales', 'Total'],
+      rows,
+    );
+    setFlash(`Exported ${formatNumber(rows.length)} customers to CSV.`);
+  }
+
+  const customerColumns = [
+    {
+      key: 'customer',
+      header: 'Customer',
+      sortValue: (row) => row.name || row.number || row.key,
+      render: (row) => (
+        <div className="cust-cell">
+          <span className="avatar avatar-sm" aria-hidden="true">
+            {initials(row.name || row.number || row.key)}
+          </span>
+          <div>
+            <strong>{row.name || row.number || 'Unknown'}</strong>
+            {row.number && row.name ? <small>{row.number}</small> : null}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'count',
+      header: 'Sales',
+      align: 'right',
+      sortValue: (row) => Number(row.count) || 0,
+      render: (row) => formatNumber(row.count),
+    },
+    {
+      key: 'total',
+      header: 'Total value',
+      align: 'right',
+      sortValue: (row) => Number(row.total) || 0,
+      render: (row) => <span className="money-positive">{formatMoney(row.total)}</span>,
+    },
+    {
+      key: 'average',
+      header: 'Average',
+      align: 'right',
+      sortValue: (row) => (Number(row.count) ? Number(row.total) / Number(row.count) : 0),
+      render: (row) =>
+        formatMoney(Number(row.count) ? Number(row.total) / Number(row.count) : 0),
+    },
+    {
+      key: 'lastAt',
+      header: 'Last sale',
+      sortValue: (row) => new Date(row.lastAt || 0).getTime(),
+      render: (row) => <span className="cell-muted">{formatDateTime(row.lastAt)}</span>,
+    },
+  ];
+
+  const operatorColumns = [
+    {
+      key: 'username',
+      header: 'Operator',
+      render: (row) => (
+        <span className="user-inline">
+          @{row.username}
+          {row.isActive === false ? <span className="chip chip-gray">Inactive</span> : null}
+        </span>
+      ),
+    },
+    {
+      key: 'evoucherTotal',
+      header: 'E-vouchers',
+      align: 'right',
+      sortValue: (row) => Number(row.evoucherTotal) || 0,
+      render: (row) => (
+        <span className={Number(row.evoucherTotal) ? 'money-positive' : 'cell-muted'}>
+          {formatMoney(row.evoucherTotal)}
+          <small className="cell-count">{formatNumber(row.evoucherCount)}</small>
+        </span>
+      ),
+    },
+    {
+      key: 'saleTotal',
+      header: 'Sales',
+      align: 'right',
+      sortValue: (row) => Number(row.saleTotal) || 0,
+      render: (row) => (
+        <span className={Number(row.saleTotal) ? '' : 'cell-muted'}>
+          {formatMoney(row.saleTotal)}
+          <small className="cell-count">{formatNumber(row.saleCount)}</small>
+        </span>
+      ),
+    },
+  ];
 
   const transactionColumns = [
     {
@@ -270,6 +492,7 @@ export default function Reports() {
       key: 'amount',
       header: 'Amount',
       align: 'right',
+      sortValue: (row) => Number(row.amount) || 0,
       render: (row) => <span className="money-positive">{formatMoney(row.amount)}</span>,
     },
     {
@@ -307,6 +530,7 @@ export default function Reports() {
       key: 'evoucherCount',
       header: 'E-vouchers',
       align: 'right',
+      sortValue: (row) => row.evoucher,
       render: (row) => (
         <span className={row.evoucher ? '' : 'cell-muted'}>{formatNumber(row.evoucher)}</span>
       ),
@@ -315,6 +539,7 @@ export default function Reports() {
       key: 'evoucherTotal',
       header: 'E-voucher value',
       align: 'right',
+      sortValue: (row) => row.evoucherTotal,
       render: (row) => (
         <span className={row.evoucherTotal ? 'money-positive' : 'cell-muted'}>
           {formatMoney(row.evoucherTotal)}
@@ -325,6 +550,7 @@ export default function Reports() {
       key: 'saleCount',
       header: 'Sales',
       align: 'right',
+      sortValue: (row) => row.sale,
       render: (row) => (
         <span className={row.sale ? '' : 'cell-muted'}>{formatNumber(row.sale)}</span>
       ),
@@ -333,6 +559,7 @@ export default function Reports() {
       key: 'saleTotal',
       header: 'Sales value',
       align: 'right',
+      sortValue: (row) => row.saleTotal,
       render: (row) => (
         <span className={row.saleTotal ? 'money-positive' : 'cell-muted'}>
           {formatMoney(row.saleTotal)}
@@ -343,6 +570,7 @@ export default function Reports() {
       key: 'totalCount',
       header: 'Transactions',
       align: 'right',
+      sortValue: (row) => row.totalCount,
       render: (row) => <strong>{formatNumber(row.totalCount)}</strong>,
     },
   ];
@@ -351,18 +579,30 @@ export default function Reports() {
     <>
       <PageHeader
         title="Reports"
-        subtitle="Detailed e-voucher and airtime sales reporting."
+        subtitle={`Today is ${formatDate(todayISO())} · totals in the operator's reporting time zone.`}
         actions={
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={handleExport}
-            disabled={loading || transactions.length === 0}
-            title={transactions.length === 0 ? 'No transactions to export' : 'Export current results'}
-          >
-            <Icon name="download" size={17} />
-            Export CSV
-          </button>
+          <div className="page-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleExportCustomers}
+              disabled={loading || customers.length === 0}
+              title={customers.length === 0 ? 'No customers in this period' : 'Export customers'}
+            >
+              <Icon name="users" size={17} />
+              Customers CSV
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleExport}
+              disabled={loading || transactions.length === 0}
+              title={transactions.length === 0 ? 'No transactions to export' : 'Export current results'}
+            >
+              <Icon name="download" size={17} />
+              Export CSV
+            </button>
+          </div>
         }
       />
 
@@ -391,24 +631,10 @@ export default function Reports() {
         </Alert>
       ) : null}
 
-      <Card
-        title="Report filters"
-        subtitle="Combine users or focus on one operator. Totals are split by category."
-        className="filters-card"
-      >
-        <div className="report-filters">
-          <DateRange
-            value={range}
-            onChange={setRange}
-            label="Date range"
-            className="filter-range"
-          />
-
-          <Field
-            label="User"
-            htmlFor="report-user"
-            hint={usersError || (usersLoading ? 'Loading operator accounts…' : undefined)}
-          >
+      <Card className="filters-card" bodyClassName="filters-body">
+        <div className="filter-primary">
+          <DateRange value={range} onChange={setRange} label="Date range" />
+          <Field label="User" htmlFor="report-user">
             <div className="select-wrap">
               <select
                 id="report-user"
@@ -417,16 +643,19 @@ export default function Reports() {
                 onChange={(event) => setUserId(event.target.value)}
               >
                 <option value="">All users (combined)</option>
-                {userOptions.map((user) => (
-                  <option key={user.id} value={user.id}>
-                    {user.username}
-                  </option>
-                ))}
+                {userId && !selectedUser ? (
+                  <option value={userId}>Selected user</option>
+                ) : null}
+                {selectedUser ? (
+                  <option value={selectedUser.id}>{selectedUser.username}</option>
+                ) : null}
               </select>
               <Icon name="chevronRight" size={15} className="select-chevron" />
             </div>
           </Field>
+        </div>
 
+        <div className="filter-row">
           <Field label="Group by">
             <Segmented
               label="Group by"
@@ -435,7 +664,6 @@ export default function Reports() {
               onChange={setGranularity}
             />
           </Field>
-
           <Field label="Type">
             <Segmented
               label="Transaction type"
@@ -444,19 +672,37 @@ export default function Reports() {
               onChange={setKind}
             />
           </Field>
+          <Field label="Rows in lists">
+            <Segmented
+              label="Rows in lists"
+              value={rowLimit}
+              options={ROW_LIMITS}
+              onChange={setRowLimit}
+            />
+          </Field>
+          <span className="filter-summary">
+            {loading ? (
+              <Spinner size="sm" label="Loading" />
+            ) : (
+              <>
+                <strong>{rangeLabel}</strong>
+                {activeKind ? ` · ${kindLabel(activeKind)} only` : ''}
+              </>
+            )}
+          </span>
         </div>
       </Card>
 
-      {userId ? (
+      {userId && selectedUser ? (
         <div className="report-user-banner">
           <span className="avatar" aria-hidden="true">
-            {initials(selectedUser?.username)}
+            {initials(selectedUser.username)}
           </span>
           <div className="report-user-copy">
-            <strong>@{selectedUser?.username || 'Selected user'}</strong>
+            <strong>@{selectedUser.username}</strong>
             <span>
-              {selectedUser?.email || 'No email on file'}
-              {selectedUser?.isActive === false ? ' · Inactive' : ''}
+              {selectedUser.email || 'No email on file'}
+              {selectedUser.isActive === false ? ' · Inactive' : ''}
             </span>
             {userDetailError ? <small className="text-danger">{userDetailError}</small> : null}
           </div>
@@ -465,29 +711,19 @@ export default function Reports() {
             <div>
               <small>Lifetime e-vouchers</small>
               <strong>
-                {userDetail
-                  ? formatMoney(userDetail.totals?.evoucher?.total)
-                  : '—'}
+                {userDetail ? formatMoney(userDetail.totals?.evoucher?.total) : '—'}
               </strong>
               <span>
                 {userDetail
                   ? `${formatNumber(userDetail.totals?.evoucher?.count)} vouchers`
-                  : userDetailError
-                    ? 'Unavailable'
-                    : 'Loading…'}
+                  : 'Loading…'}
               </span>
             </div>
             <div>
               <small>Lifetime airtime sales</small>
-              <strong>
-                {userDetail ? formatMoney(userDetail.totals?.sale?.total) : '—'}
-              </strong>
+              <strong>{userDetail ? formatMoney(userDetail.totals?.sale?.total) : '—'}</strong>
               <span>
-                {userDetail
-                  ? `${formatNumber(userDetail.totals?.sale?.count)} sales`
-                  : userDetailError
-                    ? 'Unavailable'
-                    : 'Loading…'}
+                {userDetail ? `${formatNumber(userDetail.totals?.sale?.count)} sales` : 'Loading…'}
               </span>
             </div>
           </div>
@@ -509,7 +745,11 @@ export default function Reports() {
           <StatCard
             label="E-voucher received"
             value={formatMoney(totals.evoucher?.total)}
-            sub={`${formatNumber(totals.evoucher?.count)} vouchers`}
+            sub={`${formatNumber(totals.evoucher?.count)} vouchers${
+              todaySummary && !isMonthPreset
+                ? ` · ${formatMoney(todaySummary.evoucher?.total)} today`
+                : ''
+            }`}
             icon="ticket"
             tone="red"
             money
@@ -517,17 +757,27 @@ export default function Reports() {
           <StatCard
             label="Airtime sales"
             value={formatMoney(totals.sale?.total)}
-            sub={`${formatNumber(totals.sale?.count)} sales`}
+            sub={`${formatNumber(totals.sale?.count)} sales${
+              todaySummary && !isMonthPreset
+                ? ` · ${formatMoney(todaySummary.sale?.total)} today`
+                : ''
+            }`}
             icon="phone"
             tone="slate"
             money
           />
           <StatCard
-            label="Transactions"
-            value={formatNumber(totalTransactions)}
-            sub={`${rangeLabel}${activeKind ? ` · ${kindLabel(activeKind)} only` : ''}`}
-            icon="reports"
-            tone="neutral"
+            label="Customers"
+            value={formatNumber(customers.filter((row) => row.key !== 'unknown').length)}
+            sub={
+              customers.length
+                ? `top payer ${formatMoney(
+                    Math.max(...customers.map((row) => Number(row.total) || 0)),
+                  )}`
+                : 'no customers yet'
+            }
+            icon="users"
+            tone="green"
           />
         </section>
       ) : null}
@@ -539,6 +789,31 @@ export default function Reports() {
         </div>
       ) : report ? (
         <>
+          <CustomerRanking
+            customers={customers}
+            limit={rankLimit}
+            onLimit={setRankLimit}
+            onSearch={(value) => setSearch(value)}
+          />
+
+          {!userId && perUser.length ? (
+            <Card
+              title="Operators"
+              subtitle="Who collected the most in this period."
+              bodyClassName="flush"
+            >
+              <Table
+                columns={operatorColumns}
+                rows={perUser}
+                rowKey="id"
+                initialSort={{ key: 'saleTotal', direction: 'desc' }}
+                emptyTitle="No operators in this period"
+                emptyIcon="users"
+                ariaLabel="Operator totals"
+              />
+            </Card>
+          ) : null}
+
           <Card
             title="Activity breakdown"
             subtitle={`${rangeLabel} · Grouped by ${activeGranularity}`}
@@ -551,7 +826,7 @@ export default function Reports() {
 
           <Card
             title="Period breakdown"
-            subtitle="Counts and values per reporting bucket."
+            subtitle="Counts and values per reporting bucket. Click a column to sort."
             bodyClassName="flush"
           >
             <Table
@@ -567,8 +842,38 @@ export default function Reports() {
           </Card>
 
           <Card
+            title="Customers"
+            subtitle="Every customer in this period, most value first."
+            bodyClassName="flush"
+            actions={
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleExportCustomers}
+                disabled={customers.length === 0}
+              >
+                <Icon name="download" size={15} />
+                Export customers
+              </button>
+            }
+          >
+            <Table
+              columns={customerColumns}
+              rows={customers}
+              rowKey={(row) => row.key}
+              initialSort={{ key: 'total', direction: 'desc' }}
+              emptyTitle="No customers in this period"
+              emptyText="Customers appear once sale messages are recorded."
+              emptyIcon="users"
+              ariaLabel="Report customers"
+            />
+          </Card>
+
+          <Card
             title="Transactions"
-            subtitle={`${formatNumber(transactions.length)} matching transactions (most recent first, up to 200).`}
+            subtitle={`${formatNumber(transactions.length)}${
+              query ? ` of ${formatNumber(allTransactions.length)}` : ''
+            } shown (most recent first, up to ${formatNumber(rowLimit)}).`}
             bodyClassName="flush"
             actions={
               <button
@@ -582,11 +887,37 @@ export default function Reports() {
               </button>
             }
           >
+            <div className="table-toolbar">
+              <div className="search-field">
+                <Icon name="search" size={18} />
+                <input
+                  className="search-input"
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search customer, user, reference…"
+                  aria-label="Search transactions"
+                />
+                {search ? (
+                  <button
+                    type="button"
+                    className="search-clear"
+                    onClick={() => setSearch('')}
+                    aria-label="Clear search"
+                  >
+                    <Icon name="close" size={15} />
+                  </button>
+                ) : null}
+              </div>
+              <span className="toolbar-meta">
+                Click a heading to sort · sort again to reverse
+              </span>
+            </div>
             <Table
               columns={transactionColumns}
               rows={transactions}
               rowKey="id"
-              emptyTitle="No transactions match this report"
+              emptyTitle={query ? 'No transactions match the search' : 'No transactions match this report'}
               emptyText="Adjust the user, date range or transaction type."
               emptyIcon="ticket"
               className="reports-transactions-table"
@@ -596,7 +927,7 @@ export default function Reports() {
         </>
       ) : null}
 
-      {loading ? (
+      {loading && report ? (
         <p className="refresh-note">
           <Spinner size="sm" label="Loading report" />
           Loading report…

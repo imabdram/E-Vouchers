@@ -322,9 +322,19 @@ adminRouter.get('/reports', asyncHandler(async (req, res) => {
     totalConds.push(`kind = $${totalParams.length}`);
   }
   const txParams = [...totalParams];
-  const cacheKey = `reports:${range.from}:${range.to}:${userId || ''}:${kind}:${granularity}`;
+  const txLimit = Math.min(
+    Math.max(Number(req.query.limit) || 200, 1),
+    2000,
+  );
+  txParams.push(txLimit);
+  const cacheKey = `reports:${range.from}:${range.to}:${userId || ''}:${kind}:${granularity}:${txLimit}`;
   const payload = await cached(cacheKey, 8_000, async () => {
-    const [totalsClean, series, tx] = await Promise.all([
+    // Ranking rows: one per customer for the chosen period. Sales messages
+    // carry the buyer's number; vouchers carry the payer, so both are listed
+    // but only sales are marked as customers.
+    const customerParams = [...totalParams];
+    const customerWhere = totalConds.join(' and ');
+    const [totalsClean, series, tx, customers, perUser] = await Promise.all([
       query(
         `select kind, count(*)::int as count, coalesce(sum(amount), 0)::text as total
          from transactions where ${totalConds.join(' and ')} group by kind`,
@@ -348,14 +358,44 @@ adminRouter.get('/reports', asyncHandler(async (req, res) => {
          join users u on u.id = t.user_id
          where ${totalConds.map((c) => `t.${c}`).join(' and ')}
          order by t.occurred_at desc
-         limit 200`,
+         limit $${txParams.length}`,
         txParams,
       ),
+      query(
+        `select coalesce(nullif(customer, ''), nullif(customer_name, ''), 'unknown') as customer_key,
+                max(customer_name) filter (where customer_name <> '') as customer_name,
+                max(customer) filter (where customer <> '') as customer,
+                count(*)::int as count,
+                coalesce(sum(amount), 0)::text as total,
+                max(occurred_at) as last_at
+         from transactions
+         where ${customerWhere}
+         group by 1
+         order by sum(amount) desc
+         limit 50`,
+        customerParams,
+      ),
+      userId
+        ? Promise.resolve({ rows: [] })
+        : query(
+            `select u.id, u.username, u.is_active,
+                    count(*) filter (where t.kind = 'sale')::int as sale_count,
+                    coalesce(sum(t.amount) filter (where t.kind = 'sale'), 0)::text as sale_total,
+                    count(*) filter (where t.kind = 'evoucher')::int as evoucher_count,
+                    coalesce(sum(t.amount) filter (where t.kind = 'evoucher'), 0)::text as evoucher_total
+             from transactions t
+             join users u on u.id = t.user_id
+             where ${totalConds.map((c) => `t.${c}`).join(' and ')}
+             group by u.id, u.username, u.is_active
+             order by sum(t.amount) filter (where t.kind = 'sale') desc nulls last
+             limit 50`,
+            totalParams,
+          ),
     ]);
     const byKind = Object.fromEntries(totalsClean.rows.map((r) => [r.kind, r]));
     return {
       range: { from: range.from, to: range.to, timezone: range.timeZone },
-      filters: { userId, kind: kind || null, granularity },
+      filters: { userId, kind: kind || null, granularity, limit: txLimit },
       totals: {
         evoucher: { count: byKind.evoucher?.count || 0, total: money(byKind.evoucher?.total) },
         sale: { count: byKind.sale?.count || 0, total: money(byKind.sale?.total) },
@@ -365,6 +405,23 @@ adminRouter.get('/reports', asyncHandler(async (req, res) => {
         kind: r.kind,
         count: r.count,
         total: money(r.total),
+      })),
+      customers: customers.rows.map((r) => ({
+        key: r.customer_key,
+        name: r.customer_name || '',
+        number: r.customer || '',
+        count: r.count,
+        total: money(r.total),
+        lastAt: r.last_at,
+      })),
+      perUser: perUser.rows.map((r) => ({
+        id: r.id,
+        username: r.username,
+        isActive: r.is_active,
+        saleCount: r.sale_count,
+        saleTotal: money(r.sale_total),
+        evoucherCount: r.evoucher_count,
+        evoucherTotal: money(r.evoucher_total),
       })),
       transactions: tx.rows.map((r) => ({ ...r, amount: money(r.amount) })),
     };

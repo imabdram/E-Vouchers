@@ -151,6 +151,7 @@ const ICONS = {
     </>
   ),
   chevronRight: <path d="m9 5 7 7-7 7" />,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
   clock: (
     <>
       <circle cx="12" cy="12" r="9" />
