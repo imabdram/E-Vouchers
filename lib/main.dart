@@ -7,6 +7,7 @@ import 'change_password_screen.dart';
 import 'goal.dart';
 import 'login_screen.dart';
 import 'screens/app_menu_drawer.dart';
+import 'screens/customers_screen.dart';
 import 'screens/daily_report_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/monthly_report_screen.dart';
@@ -136,11 +137,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   int _tab = 0;
 
-  /// The app now has three sections; History and Settings moved out.
+  /// The app now has four sections; History and Settings moved out.
   static const _tabs = [
     (Icons.home_rounded, Icons.home_outlined, 'Home'),
     (Icons.calendar_today_rounded, Icons.calendar_today_outlined, 'Daily'),
     (Icons.insights_rounded, Icons.insights_outlined, 'Monthly'),
+    (Icons.people_rounded, Icons.people_outline_rounded, 'Customers'),
   ];
 
   @override
@@ -197,6 +199,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ),
                 DailyReportScreen(state: _state),
                 MonthlyReportScreen(state: _state),
+                CustomersScreen(state: _state),
               ],
             ),
           ),

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icc_record_scanner/app_theme.dart';
 import 'package:icc_record_scanner/goal.dart';
 import 'package:icc_record_scanner/screens/app_menu_drawer.dart';
+import 'package:icc_record_scanner/screens/customers_screen.dart';
 import 'package:icc_record_scanner/screens/daily_report_screen.dart';
 import 'package:icc_record_scanner/screens/dashboard_screen.dart';
 import 'package:icc_record_scanner/screens/monthly_report_screen.dart';
@@ -56,6 +57,33 @@ AppState buildState() {
         customerName: 'mfsuser',
         transactionId: 'R5',
         source: 'statement',
+      ),
+    ]
+    // Sales messages feed the Customers tab.
+    ..sales = [
+      Sale(
+        messageId: 's1',
+        amount: 5,
+        occurredAt: today.add(const Duration(hours: 8)),
+        customer: '717000001',
+      ),
+      Sale(
+        messageId: 's2',
+        amount: 50,
+        occurredAt: today.add(const Duration(hours: 10)),
+        customer: '717000002',
+      ),
+      Sale(
+        messageId: 's3',
+        amount: 2,
+        occurredAt: today.add(const Duration(hours: 11)),
+        customer: '717000001',
+      ),
+      Sale(
+        messageId: 's4',
+        amount: 9,
+        occurredAt: DateTime(today.year, today.month - 1, 12, 10),
+        customer: '717000002',
       ),
     ];
   return state;
@@ -142,6 +170,24 @@ void main() {
     // The offline edition has no account, so there is nothing to log out of.
     expect(find.text('Log out'), findsNothing);
     expect(find.textContaining('Offline edition'), findsWidgets);
+  });
+
+  testWidgets('customers tab has the two rankings and month navigation', (tester) async {
+    final state = buildState();
+    await pumpScreen(tester, CustomersScreen(state: state));
+    expect(find.text('CUSTOMERS'), findsOneWidget);
+    expect(find.text('Most frequent'), findsOneWidget);
+    expect(find.text('Most paid'), findsOneWidget);
+
+    // Switching to "Most paid" keeps the same customer list rendered.
+    await tester.tap(find.text('Most paid'));
+    await tester.pumpAndSettle();
+    expect(find.text('Most paid'), findsOneWidget);
+
+    // Previous month is reachable.
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Past month'), findsOneWidget);
   });
 
   test('goal: per-day amount counts today plus the remaining days', () {

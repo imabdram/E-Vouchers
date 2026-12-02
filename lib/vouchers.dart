@@ -459,6 +459,132 @@ class Sale {
     required this.occurredAt,
     this.customer = '',
   });
+
+  /// Sales messages carry only the buyer's number.
+  String get customerKey => customer.isEmpty ? 'unknown' : customer;
+
+  String get customerLabel =>
+      customer.isEmpty ? 'Unknown customer' : customer;
+}
+
+// =============================================================================
+// customers (from sale messages)
+// =============================================================================
+
+/// One buyer's activity in a period: how many sales and how much they paid.
+class CustomerStat {
+  final String number;
+  final int count;
+  final double total;
+  final DateTime lastAt;
+
+  const CustomerStat({
+    required this.number,
+    required this.count,
+    required this.total,
+    required this.lastAt,
+  });
+
+  String get label => number.isEmpty ? 'Unknown customer' : number;
+
+  String get initials {
+    final digits = number.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length >= 2) return digits.substring(digits.length - 2);
+    return number.isEmpty ? '?' : number.substring(0, 2).toUpperCase();
+  }
+
+  double get average => count == 0 ? 0 : total / count;
+
+  String get key => number.isEmpty ? 'unknown' : number;
+}
+
+/// Everything the Customers tab shows for one month.
+class CustomerReport {
+  final int year;
+  final int month;
+  final double total;
+  final int count;
+  final int customers;
+
+  /// Highest amount first.
+  final List<CustomerStat> byAmount;
+
+  /// Most sales first.
+  final List<CustomerStat> byFrequency;
+
+  const CustomerReport({
+    required this.year,
+    required this.month,
+    required this.total,
+    required this.count,
+    required this.customers,
+    required this.byAmount,
+    required this.byFrequency,
+  });
+
+  double get average => count == 0 ? 0 : total / count;
+
+  CustomerStat? get topPayer => byAmount.isEmpty ? null : byAmount.first;
+
+  CustomerStat? get topFrequent => byFrequency.isEmpty ? null : byFrequency.first;
+
+  static CustomerReport empty(int year, int month) => CustomerReport(
+        year: year,
+        month: month,
+        total: 0,
+        count: 0,
+        customers: 0,
+        byAmount: const [],
+        byFrequency: const [],
+      );
+}
+
+/// Groups the sales of one calendar month by buyer.
+CustomerReport buildCustomerReport(Iterable<Sale> all, int year, int month) {
+  final sales = all
+      .where((s) => s.occurredAt.year == year && s.occurredAt.month == month)
+      .toList();
+  if (sales.isEmpty) return CustomerReport.empty(year, month);
+
+  final grouped = <String, List<Sale>>{};
+  var total = 0.0;
+  for (final sale in sales) {
+    total += sale.amount;
+    grouped.putIfAbsent(sale.customerKey, () => []).add(sale);
+  }
+
+  final stats = <CustomerStat>[];
+  grouped.forEach((key, list) {
+    var sum = 0.0;
+    var last = list.first.occurredAt;
+    for (final sale in list) {
+      sum += sale.amount;
+      if (sale.occurredAt.isAfter(last)) last = sale.occurredAt;
+    }
+    stats.add(CustomerStat(
+      number: key == 'unknown' ? '' : key,
+      count: list.length,
+      total: sum,
+      lastAt: last,
+    ));
+  });
+
+  final byAmount = [...stats]..sort((a, b) => b.total.compareTo(a.total));
+  final byFrequency = [...stats]
+    ..sort((a, b) {
+      final byCount = b.count.compareTo(a.count);
+      return byCount != 0 ? byCount : b.total.compareTo(a.total);
+    });
+
+  return CustomerReport(
+    year: year,
+    month: month,
+    total: total,
+    count: sales.length,
+    customers: stats.length,
+    byAmount: byAmount,
+    byFrequency: byFrequency,
+  );
 }
 
 /// Parses: "You sell $+0.50 of airtime to 717964546 on 29-11-2026 at 11:14:41

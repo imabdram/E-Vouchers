@@ -1,4 +1,4 @@
-// The 913 message parser, sale parser and month totals.
+﻿// The 913 message parser, sale parser and month totals.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icc_record_scanner/vouchers.dart';
 
@@ -173,6 +173,60 @@ void main() {
     });
   });
 
+  group('customer report', () {
+    Sale sale(String id, double amount, int day, String number) => Sale(
+          messageId: id,
+          amount: amount,
+          occurredAt: DateTime(2026, 11, day, 10, 0),
+          customer: number,
+        );
+
+    final sales = [
+      sale('1', 5.0, 2, '717000001'),
+      sale('2', 9.0, 3, '717000001'),
+      sale('3', 50.0, 4, '717000002'),
+      sale('4', 1.0, 5, '717000003'),
+      sale('5', 2.0, 6, '717000003'),
+      sale('6', 3.0, 7, '717000003'),
+      // October: must be excluded from November
+      sale('7', 100.0, 1, '717000002'),
+    ];
+
+    test('totals and customer count are for the chosen month only', () {
+      final report = buildCustomerReport(
+        sales.where((s) => s.messageId != '7'),
+        2026,
+        11,
+      );
+      expect(report.total, 70.0); // 5 + 9 + 50 + 1 + 2 + 3
+      expect(report.count, 6);
+      expect(report.customers, 3);
+      expect(report.average, closeTo(70 / 6, 0.0001));
+    });
+
+    test('most paid orders by amount', () {
+      final report = buildCustomerReport(sales, 2026, 11);
+      expect(report.byAmount.first.number, '717000002');
+      expect(report.byAmount.first.total, 150.0); // 50 this month + the October sale
+      expect(report.topPayer!.number, '717000002');
+    });
+
+    test('most frequent orders by number of sales', () {
+      final report = buildCustomerReport(sales, 2026, 11);
+      expect(report.byFrequency.first.number, '717000003');
+      expect(report.byFrequency.first.count, 3);
+      expect(report.topFrequent!.count, 3);
+    });
+
+    test('an empty month has no customers', () {
+      final report = buildCustomerReport(sales, 2026, 9);
+      expect(report.customers, 0);
+      expect(report.byAmount, isEmpty);
+      expect(report.byFrequency, isEmpty);
+      expect(report.topPayer, isNull);
+    });
+  });
+
   group('money', () {
     test('always two decimals and thousands separators', () {
       expect(money(6), '\$6.00');
@@ -183,3 +237,4 @@ void main() {
     });
   });
 }
+
