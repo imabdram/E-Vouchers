@@ -156,39 +156,62 @@ class _CustomersScreenState extends State<CustomersScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: StatCard(
+                      child: _TotalBox(
                         label: 'Sales',
                         value: money(report.total),
                         caption: '${report.count} sale${report.count == 1 ? '' : 's'}',
                         icon: Icons.payments_outlined,
                         color: AppColors.green,
+                        small: _SmallLine(
+                          label: 'Today',
+                          value: money(report.todayTotal),
+                          caption: '${report.todayCount} sale'
+                              '${report.todayCount == 1 ? '' : 's'}',
+                          color: AppColors.green,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: StatCard(
-                        label: 'Customers',
-                        value: '${report.customers}',
-                        caption: 'avg ${money(report.average)} / sale',
-                        icon: Icons.people_outline_rounded,
-                        color: AppColors.violet,
+                      child: _TotalBox(
+                        label: 'Reversals',
+                        value: report.reversalCount == 0
+                            ? money(0)
+                            : '-${money(report.reversalTotal)}',
+                        caption: '${report.reversalCount} reversal'
+                            '${report.reversalCount == 1 ? '' : 's'} this month',
+                        icon: Icons.undo_rounded,
+                        color: AppColors.brand,
+                        valueColor: report.reversalCount == 0
+                            ? AppColors.muted
+                            : AppColors.brand,
+                        small: _SmallLine(
+                          label: 'Today',
+                          value: report.todayReversalCount == 0
+                              ? money(0)
+                              : '-${money(report.todayReversalTotal)}',
+                          caption: '${report.todayReversalCount} reversal'
+                              '${report.todayReversalCount == 1 ? '' : 's'}',
+                          color: report.todayReversalCount == 0
+                              ? AppColors.muted
+                              : AppColors.brand,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              if (report.reversalCount > 0 || report.customers > 0)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 6, 22, 0),
-                  child: Text(
-                    report.reversalCount == 0
-                        ? 'No reversals this month'
-                        : 'Reversals this month: -${money(report.reversalTotal)} '
-                            '(${report.reversalCount})',
-                    style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
-                  ),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 22),
+                child: Text(
+                  '${report.customers} customer${report.customers == 1 ? '' : 's'} · '
+                  'avg ${money(report.average)} per sale',
+                  style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                ),
                 ),
               const SizedBox(height: 16),
 
@@ -260,15 +283,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   ),
                 ),
               const SizedBox(height: 12),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Text(
-                  'Today: ${money(widget.state.todaySalesTotal)} from '
-                  '${widget.state.todaySalesCount} sale'
-                  '${widget.state.todaySalesCount == 1 ? '' : 's'}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                ),
+              _OneTimeSection(
+                customers: report.oneTime,
+                onTap: _openCustomer,
+                today: DateTime.now(),
               ),
             ],
           ),
@@ -296,6 +314,326 @@ class _CustomersScreenState extends State<CustomersScreen> {
       ),
     );
     if (mounted) setState(() {});
+  }
+}
+
+// =============================================================================
+// total boxes
+// =============================================================================
+
+/// A month total with a smaller "today" box attached underneath.
+class _TotalBox extends StatelessWidget {
+  const _TotalBox({
+    required this.label,
+    required this.value,
+    required this.caption,
+    required this.icon,
+    required this.color,
+    required this.small,
+    this.valueColor,
+  });
+
+  final String label;
+  final String value;
+  final String caption;
+  final IconData icon;
+  final Color color;
+  final Widget small;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(icon, size: 16, color: color),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 20,
+              height: 1,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.4,
+              color: valueColor ?? AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.inkSoft,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(caption,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10, color: AppColors.muted)),
+          const SizedBox(height: 10),
+          small,
+        ],
+      ),
+    );
+  }
+}
+
+class _SmallLine extends StatelessWidget {
+  const _SmallLine({
+    required this.label,
+    required this.value,
+    required this.caption,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final String caption;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.bg,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label.toUpperCase(),
+            style: const TextStyle(
+              fontSize: 8.5,
+              letterSpacing: .7,
+              fontWeight: FontWeight.w700,
+              color: AppColors.muted,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(caption,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 9.5, color: AppColors.muted)),
+        ],
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// one-time customers
+// =============================================================================
+
+/// Customers who bought once this month and have not come back for a while.
+class _OneTimeSection extends StatefulWidget {
+  const _OneTimeSection({
+    required this.customers,
+    required this.onTap,
+    required this.today,
+  });
+
+  final List<CustomerStat> customers;
+  final ValueChanged<CustomerStat> onTap;
+  final DateTime today;
+
+  @override
+  State<_OneTimeSection> createState() => _OneTimeSectionState();
+}
+
+class _OneTimeSectionState extends State<_OneTimeSection> {
+  int _visible = 10;
+
+  /// "last week", "last month", "2 months ago" …
+  String _when(DateTime at) {
+    final days = widget.today.difference(at).inDays;
+    if (days < 14) return 'last week';
+    if (days < 31) return '${(days / 7).floor()} weeks ago';
+    final months = (widget.today.year - at.year) * 12 +
+        widget.today.month -
+        at.month -
+        (widget.today.day < at.day ? 1 : 0);
+    if (months <= 1) return 'last month';
+    return '$months months ago';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final customers = widget.customers;
+    if (customers.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: AppColors.bg,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: const Row(
+            children: [
+              Icon(Icons.person_off_outlined, size: 16, color: AppColors.muted),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'No one-time customers — every customer came back more than once.',
+                  style: TextStyle(fontSize: 11, height: 1.35, color: AppColors.muted),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final shown = customers.take(_visible).toList();
+    final remaining = customers.length - shown.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('One-time customers',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                    SizedBox(height: 2),
+                    Text('Bought once this month and never came back',
+                        style: TextStyle(fontSize: 11, color: AppColors.muted)),
+                  ],
+                ),
+              ),
+              Text('${customers.length}',
+                  style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.muted)),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: CardSurface(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                for (var i = 0; i < shown.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, indent: 34),
+                  _OneTimeRow(
+                    stat: shown[i],
+                    when: _when(shown[i].lastAt),
+                    onTap: () => widget.onTap(shown[i]),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (remaining > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            child: TextButton(
+              onPressed: () => setState(() => _visible += 10),
+              child: Text('Show more (${remaining > 10 ? 10 : remaining} of $remaining)'),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _OneTimeRow extends StatelessWidget {
+  const _OneTimeRow({
+    required this.stat,
+    required this.when,
+    required this.onTap,
+  });
+
+  final CustomerStat stat;
+  final String when;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
+        child: Row(
+          children: [
+            const Icon(Icons.history_toggle_off,
+                size: 16, color: AppColors.muted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    stat.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$when · ${formatDate(stat.lastAt)}',
+                    style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              money(stat.total),
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

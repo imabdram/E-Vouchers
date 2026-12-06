@@ -154,7 +154,7 @@ class AppState extends ChangeNotifier {
     int month, {
     Map<String, String> names = const {},
   }) =>
-      buildCustomerReport(sales, year, month, names: names);
+      buildCustomerReport(sales, year, month, names: names, now: now);
 
   /// Every sale of one customer, newest first, with reversals marked.
   List<CustomerEntry> historyFor(String number) => customerHistory(sales, number);

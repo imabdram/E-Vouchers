@@ -722,11 +722,22 @@ class CustomerReport {
   final double reversalTotal;
   final int reversalCount;
 
+  /// Today's figures, inside the selected month. Zero when the selected month
+  /// is not the current one.
+  final double todayTotal;
+  final int todayCount;
+  final double todayReversalTotal;
+  final int todayReversalCount;
+
   /// Highest net amount first.
   final List<CustomerStat> byAmount;
 
   /// Most sales first.
   final List<CustomerStat> byFrequency;
+
+  /// Customers whose only sale this month is old: bought once, a while ago.
+  /// Sorted by how long ago that one sale was.
+  final List<CustomerStat> oneTime;
 
   const CustomerReport({
     required this.year,
@@ -738,6 +749,11 @@ class CustomerReport {
     required this.reversalCount,
     required this.byAmount,
     required this.byFrequency,
+    this.todayTotal = 0,
+    this.todayCount = 0,
+    this.todayReversalTotal = 0,
+    this.todayReversalCount = 0,
+    this.oneTime = const [],
   });
 
   double get average => count == 0 ? 0 : total / count;
@@ -770,19 +786,17 @@ CustomerReport buildCustomerReport(
   int year,
   int month, {
   Map<String, String> names = const {},
+  DateTime? now,
 }) {
   final sales = <Sale>[];
   final reversalBySaleId = <String, List<Sale>>{};
 
   // Pair first, over every month, so a reversal reaches its original sale.
-  final originals = <String, Sale>{};
   for (final sale in all) {
     if (sale.reversed) {
       final id = sale.transactionId;
       if (id.isEmpty) continue;
       reversalBySaleId.putIfAbsent(id, () => []).add(sale);
-    } else if (sale.transactionId.isNotEmpty) {
-      originals[sale.transactionId] = sale;
     }
   }
 
@@ -794,15 +808,37 @@ CustomerReport buildCustomerReport(
 
   bool inMonth(DateTime at) => at.year == year && at.month == month;
 
-  // Reversals credited this month, whatever sale they belong to.
+  final today = now ?? DateTime.now();
+  bool isToday(DateTime at) =>
+      at.year == today.year && at.month == today.month && at.day == today.day;
+
+  // Reversals credited this month, whatever sale they belong to; the ones from
+  // today are counted again for the "today" figures.
   var reversalTotal = 0.0;
   var reversalCount = 0;
+  var todayReversalTotal = 0.0;
+  var todayReversalCount = 0;
   for (final list in reversalBySaleId.values) {
     for (final reversal in list) {
-      if (inMonth(reversal.occurredAt)) {
-        reversalTotal += reversal.amount;
-        reversalCount += 1;
+      if (!inMonth(reversal.occurredAt)) continue;
+      reversalTotal += reversal.amount;
+      reversalCount += 1;
+      if (isToday(reversal.occurredAt)) {
+        todayReversalTotal += reversal.amount;
+        todayReversalCount += 1;
       }
+    }
+  }
+
+  // Today's sales, net of their reversals.
+  var todayTotal = 0.0;
+  var todayCount = 0;
+  for (final sale in sales) {
+    if (!isToday(sale.occurredAt)) continue;
+    todayTotal += sale.amount;
+    todayCount += 1;
+    for (final reversal in reversalBySaleId[sale.transactionId] ?? const <Sale>[]) {
+      todayTotal -= reversal.amount;
     }
   }
 
@@ -815,6 +851,10 @@ CustomerReport buildCustomerReport(
       customers: 0,
       reversalTotal: reversalTotal,
       reversalCount: reversalCount,
+      todayTotal: todayTotal,
+      todayCount: todayCount,
+      todayReversalTotal: todayReversalTotal,
+      todayReversalCount: todayReversalCount,
       byAmount: const [],
       byFrequency: const [],
     );
@@ -866,6 +906,13 @@ CustomerReport buildCustomerReport(
       return byCount != 0 ? byCount : b.total.compareTo(a.total);
     });
 
+  // Customers whose single sale was on an earlier day: bought once, then gone.
+  // Ordered from the oldest, which is the "long gone" list.
+  final oneTime = stats
+      .where((s) => s.count == 1 && today.difference(s.lastAt).inDays >= 1)
+      .toList()
+    ..sort((a, b) => a.lastAt.compareTo(b.lastAt));
+
   return CustomerReport(
     year: year,
     month: month,
@@ -874,8 +921,13 @@ CustomerReport buildCustomerReport(
     customers: stats.length,
     reversalTotal: reversalTotal,
     reversalCount: reversalCount,
+    todayTotal: todayTotal,
+    todayCount: todayCount,
+    todayReversalTotal: todayReversalTotal,
+    todayReversalCount: todayReversalCount,
     byAmount: byAmount,
     byFrequency: byFrequency,
+    oneTime: oneTime,
   );
 }
 
@@ -1182,3 +1234,4 @@ class SmsInbox {
     );
   }
 }
+

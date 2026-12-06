@@ -1,4 +1,4 @@
-// The 913 message parser, sale parser and month totals.
+﻿// The 913 message parser, sale parser and month totals.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icc_record_scanner/vouchers.dart';
 
@@ -311,8 +311,7 @@ void main() {
       expect(december.reversalCount, 1);
     });
 
-    test('customer history marks reversed transactions', () {
-      final sale = parseSaleMessage(saleText, messageId: 's1')!;
+    test('customer history marks reversed transactions', () {      final sale = parseSaleMessage(saleText, messageId: 's1')!;
       final reversal = Sale(
         messageId: 'r1',
         amount: 0.50,
@@ -327,6 +326,62 @@ void main() {
     });
   });
 
+  group('customers: today and one-time', () {
+    final now = DateTime(2026, 12, 6, 18, 0);
+
+    Sale s(String id, double amount, DateTime at, {String? customer, bool rev = false, String txn = ''}) =>
+        Sale(
+          messageId: id,
+          amount: amount,
+          occurredAt: at,
+          customer: rev ? '' : (customer ?? ''),
+          transactionId: txn,
+          reversed: rev,
+        );
+
+    final sales = [
+      // Today: 5 and 10, one of them reversed today
+      s('a', 5, DateTime(2026, 12, 6, 9), customer: '717000001', txn: 'X1'),
+      s('b', 10, DateTime(2026, 12, 6, 10), customer: '717000002', txn: 'X2'),
+      s('c', 5, DateTime(2026, 12, 6, 12), rev: true, txn: 'X1'),
+      // Earlier this month, still buying
+      s('d', 20, DateTime(2026, 12, 3, 10), customer: '717000002', txn: 'X3'),
+      // One-time, old enough to count as long gone ("last week").
+      s('e', 7, DateTime(2026, 12, 2, 10), customer: '717000003', txn: 'X4'),
+      // One-time, long ago
+      s('f', 9, DateTime(2026, 12, 1, 10), customer: '717000004', txn: 'X5'),
+    ];
+
+    test('today figures exclude the reversal and count it separately', () {
+      final report = buildCustomerReport(sales, 2026, 12, now: now);
+      // today: 5 + 10 - 5 reversed
+      expect(report.todayTotal, closeTo(10.0, 0.001));
+      expect(report.todayCount, 2);
+      expect(report.todayReversalTotal, closeTo(5.0, 0.001));
+      expect(report.todayReversalCount, 1);
+      // month totals include the earlier sale too
+      expect(report.reversalCount, 1);
+      expect(report.reversalTotal, closeTo(5.0, 0.001));
+    });
+
+    test('one-time customers are the single visits, oldest first', () {
+      final report = buildCustomerReport(sales, 2026, 12, now: now);
+      // Oldest first: 1 Dec (717000004) then 2 Dec (717000003).
+      expect(report.oneTime.map((c) => c.number).toList(), ['717000004', '717000003']);
+      expect(report.oneTime.every((c) => c.count == 1), isTrue);
+    });
+
+    test('a sale from today is not a long-gone customer yet', () {
+      final report = buildCustomerReport(
+        [s('g', 4, DateTime(2026, 12, 6, 9), customer: '717000009', txn: 'X9')],
+        2026,
+        12,
+        now: now,
+      );
+      expect(report.oneTime, isEmpty);
+    });
+  });
+
   group('money', () {
     test('always two decimals and thousands separators', () {
       expect(money(6), '\$6.00');
@@ -337,6 +392,8 @@ void main() {
     });
   });
 }
+
+
 
 
 
