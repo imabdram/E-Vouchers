@@ -29,8 +29,9 @@ const Map<String, String> _voucherColumns = {
 
 Future<void> createSchema(Database db) async {
   await _createVouchers(db);
-  await ensureColumns(db);
   await _createSales(db);
+  // Columns first: on an existing sales table the index below needs them.
+  await ensureColumns(db);
 }
 
 Future<void> migrateSchema(Database db, int from) async {
@@ -61,9 +62,6 @@ Future<void> ensureColumns(Database db) async {
     }
     if (!salesColumns.any((c) => c['name'] == 'reversed')) {
       await db.execute('alter table sales add column reversed integer not null default 0');
-    }
-    if (!salesColumns.any((c) => c['name'] == 'synced')) {
-      await db.execute('alter table sales add column synced integer not null default 0');
     }
   }
 }
@@ -106,7 +104,7 @@ Future<void> _createSales(Database db) async {
   await db.execute(
     'create index if not exists sales_user_idx on sales(user_id, occurred_at)',
   );
-  await db.execute(
-    'create index if not exists sales_ref_idx on sales(transaction_ref)',
-  );
+  // sales_ref_idx is created by ensureColumns only when the column exists; an
+  // older sales table lacks transaction_ref until that has run, and creating
+  // the index first is what broke the first v9 release.
 }
