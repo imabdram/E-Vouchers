@@ -100,3 +100,6 @@ android/.kotlin/
 
 # Gradle reports
 /android/build/
+
+# Golden test failure output
+/test/failures/
