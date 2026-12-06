@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icc_record_scanner/app_theme.dart';
+import 'package:icc_record_scanner/customer_names.dart';
 import 'package:icc_record_scanner/goal.dart';
 import 'package:icc_record_scanner/screens/app_menu_drawer.dart';
 import 'package:icc_record_scanner/screens/customers_screen.dart';
@@ -174,7 +175,9 @@ void main() {
 
   testWidgets('customers tab has the two rankings and month navigation', (tester) async {
     final state = buildState();
-    await pumpScreen(tester, CustomersScreen(state: state));
+    final names = CustomerNames(userId: 'test-user');
+    addTearDown(names.dispose);
+    await pumpScreen(tester, CustomersScreen(state: state, names: names));
     expect(find.text('CUSTOMERS'), findsOneWidget);
     expect(find.text('Most frequent'), findsOneWidget);
     expect(find.text('Most paid'), findsOneWidget);
@@ -188,6 +191,53 @@ void main() {
     await tester.tap(find.byIcon(Icons.chevron_left_rounded));
     await tester.pumpAndSettle();
     expect(find.textContaining('Past month'), findsOneWidget);
+  });
+
+  testWidgets('customers paging shows 10 then more', (tester) async {
+    final now = DateTime.now();
+    final state = AppState()
+      ..loading = false
+      ..vouchers = const []
+      ..sales = [
+        for (var i = 0; i < 25; i++)
+          Sale(
+            messageId: 'p$i',
+            amount: 1,
+            occurredAt: now,
+            customer: '7170000${i.toString().padLeft(2, '0')}',
+          ),
+      ];
+    final names = CustomerNames(userId: 'test-user');
+    addTearDown(names.dispose);
+    await pumpScreen(tester, CustomersScreen(state: state, names: names));
+
+    // 25 customers: 10 rows + a "Show more (10 of 15)" button below them.
+    final more = find.textContaining('Show more');
+    await tester.scrollUntilVisible(more, 300);
+    await tester.pumpAndSettle();
+    expect(more, findsOneWidget);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(more, 300);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    // All 25 shown, so the button disappears.
+    expect(find.textContaining('Show more'), findsNothing);
+  });
+
+  testWidgets('customer sheet opens from the list', (tester) async {
+    final state = buildState();
+    final names = CustomerNames(userId: 'test-user');
+    addTearDown(names.dispose);
+    await pumpScreen(tester, CustomersScreen(state: state, names: names));
+
+    // The first row of the list (rank "1") opens the sheet.
+    await tester.tap(find.text('1').first);
+    await tester.pumpAndSettle();
+    expect(find.text('NET SALES'), findsOneWidget);
+    expect(find.text('REVERSALS'), findsOneWidget);
+    expect(find.text('All transactions'), findsOneWidget);
   });
 
   test('goal: per-day amount counts today plus the remaining days', () {

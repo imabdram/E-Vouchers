@@ -1,4 +1,4 @@
-package com.evouchers.app
+﻿package com.evouchers.app
 
 import android.content.ContentResolver
 import android.net.Uri
@@ -10,9 +10,10 @@ import io.flutter.plugin.common.MethodChannel
  * Exposes the SMS inbox to Dart.
  *
  * The selection is deliberately loose: messages are matched by the sender code
- * (913) OR by a body substring (the payer MSISDN). Filtering only on the sender
- * missed messages that arrived from a different shortcode but describe the same
- * payer, which is how a phone total drifts from the real one.
+ * (913) OR by any of several body fragments (the payer MSISDN, the sale text,
+ * the reversal text). Filtering only on the sender missed messages that
+ * arrived from a different shortcode but describe the same payer, which is how
+ * a phone total drifts from the real one.
  *
  * There is NO result limit: the whole inbox is returned, so vouchers from older
  * months are included in the reports. Parsing happens in Dart, where it can be
@@ -30,9 +31,11 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "readVouchers" -> {
                         val senders = call.argument<List<String>>("senders") ?: listOf("913")
-                        val bodyContains = call.argument<String>("bodyContains")
+                        // New clients send a list; older callers sent one string.
+                        val needles = call.argument<List<String>>("bodyContains")
+                            ?: listOfNotNull(call.argument<String>("bodyContains"))
                         try {
-                            result.success(readAllMessages(senders, bodyContains))
+                            result.success(readAllMessages(senders, needles))
                         } catch (e: SecurityException) {
                             result.error("PERMISSION_DENIED", "READ_SMS not granted", null)
                         } catch (e: Exception) {
@@ -52,7 +55,7 @@ class MainActivity : FlutterActivity() {
      */
     private fun readAllMessages(
         senders: List<String>,
-        bodyContains: String?
+        needles: List<String>
     ): List<Map<String, Any?>> {
         val out = ArrayList<Map<String, Any?>>()
         val resolver: ContentResolver = contentResolver
@@ -64,9 +67,9 @@ class MainActivity : FlutterActivity() {
             clauses.add("address IN (" + senders.joinToString(",") { "?" } + ")")
             args.addAll(senders)
         }
-        if (!bodyContains.isNullOrBlank()) {
+        for (needle in needles.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
             clauses.add("body LIKE ?")
-            args.add("%$bodyContains%")
+            args.add("%$needle%")
         }
         val selection = if (clauses.isEmpty()) null else clauses.joinToString(" OR ")
 

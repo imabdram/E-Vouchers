@@ -25,6 +25,11 @@ import 'db_schema.dart';
 /// message mentions the payer but its "from ..." part cannot be read.
 const String payerMsisdn = '252710000040';
 
+/// Message fragments used to find sales and reversals in the inbox whatever
+/// shortcode they arrive from.
+const String sourceTransactionMarker = 'Reversal of transaction';
+const String sellMarker = 'airtime to';
+
 /// Formats an amount the way the vouchers are written: $245.00, $1,240.50.
 String money(double value) {
   final negative = value < 0;
@@ -351,12 +356,15 @@ class VoucherStore {
     for (final s in list) {
       batch.rawInsert(
         '''insert into sales
-             (message_id, user_id, amount, occurred_at, customer, synced)
-           values (?, ?, ?, ?, ?, 0)
+             (message_id, user_id, amount, occurred_at, customer,
+              transaction_ref, reversed, synced)
+           values (?, ?, ?, ?, ?, ?, ?, 0)
            on conflict(message_id) do update set
              amount = excluded.amount,
              occurred_at = excluded.occurred_at,
              customer = excluded.customer,
+             transaction_ref = excluded.transaction_ref,
+             reversed = excluded.reversed,
              user_id = coalesce(nullif(sales.user_id, ''), excluded.user_id)''',
         [
           s.messageId,
@@ -364,21 +372,35 @@ class VoucherStore {
           s.amount,
           s.occurredAt.toIso8601String(),
           s.customer,
+          s.transactionId,
+          s.reversed ? 1 : 0,
         ],
       );
     }
     await batch.commit(noResult: true);
+    _salesCache = null;
   }
 
-  Future<List<Sale>> allSales({String? userId}) async {
+  /// Last read of the sales table, so the Customers tab does not hit SQLite on
+  /// every rebuild. Cleared whenever sales are written.
+  List<Sale>? _salesCache;
+  String? _salesCacheOwner;
+
+  Future<List<Sale>> allSales({String? userId, bool fresh = false}) async {
     final owner = userId ?? _owner;
+    if (!fresh && _salesCache != null && _salesCacheOwner == owner) {
+      return _salesCache!;
+    }
     final rows = await (await db).query(
       'sales',
       where: 'user_id = ?',
       whereArgs: [owner],
       orderBy: 'occurred_at desc',
     );
-    return rows.map(_saleFromRow).toList();
+    final result = rows.map(_saleFromRow).toList();
+    _salesCache = result;
+    _salesCacheOwner = owner;
+    return result;
   }
 
   Future<List<Sale>> unsyncedSales({String? userId, int limit = 200}) async {
@@ -444,6 +466,8 @@ Sale _saleFromRow(Map<String, Object?> r) => Sale(
       occurredAt:
           DateTime.tryParse((r['occurred_at'] ?? '') as String) ?? DateTime.now(),
       customer: (r['customer'] ?? '') as String,
+      transactionId: (r['transaction_ref'] ?? '') as String,
+      reversed: ((r['reversed'] as int?) ?? 0) == 1,
     );
 
 /// One airtime sale sent from the phone.
@@ -453,11 +477,20 @@ class Sale {
   final DateTime occurredAt;
   final String customer;
 
+  /// The operator's TransactionID ("TransactionID is 0435..."). A reversal
+  /// message names this id, which is how a sale and its reversal are paired.
+  final String transactionId;
+
+  /// True when this row is a reversal that credits a sale back.
+  final bool reversed;
+
   const Sale({
     required this.messageId,
     required this.amount,
     required this.occurredAt,
     this.customer = '',
+    this.transactionId = '',
+    this.reversed = false,
   });
 
   /// Sales messages carry only the buyer's number.
@@ -465,131 +498,18 @@ class Sale {
 
   String get customerLabel =>
       customer.isEmpty ? 'Unknown customer' : customer;
-}
 
-// =============================================================================
-// customers (from sale messages)
-// =============================================================================
+  bool get isReversal => reversed;
 
-/// One buyer's activity in a period: how many sales and how much they paid.
-class CustomerStat {
-  final String number;
-  final int count;
-  final double total;
-  final DateTime lastAt;
-
-  const CustomerStat({
-    required this.number,
-    required this.count,
-    required this.total,
-    required this.lastAt,
-  });
-
-  String get label => number.isEmpty ? 'Unknown customer' : number;
-
-  String get initials {
-    final digits = number.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.length >= 2) return digits.substring(digits.length - 2);
-    return number.isEmpty ? '?' : number.substring(0, 2).toUpperCase();
-  }
-
-  double get average => count == 0 ? 0 : total / count;
-
-  String get key => number.isEmpty ? 'unknown' : number;
-}
-
-/// Everything the Customers tab shows for one month.
-class CustomerReport {
-  final int year;
-  final int month;
-  final double total;
-  final int count;
-  final int customers;
-
-  /// Highest amount first.
-  final List<CustomerStat> byAmount;
-
-  /// Most sales first.
-  final List<CustomerStat> byFrequency;
-
-  const CustomerReport({
-    required this.year,
-    required this.month,
-    required this.total,
-    required this.count,
-    required this.customers,
-    required this.byAmount,
-    required this.byFrequency,
-  });
-
-  double get average => count == 0 ? 0 : total / count;
-
-  CustomerStat? get topPayer => byAmount.isEmpty ? null : byAmount.first;
-
-  CustomerStat? get topFrequent => byFrequency.isEmpty ? null : byFrequency.first;
-
-  static CustomerReport empty(int year, int month) => CustomerReport(
-        year: year,
-        month: month,
-        total: 0,
-        count: 0,
-        customers: 0,
-        byAmount: const [],
-        byFrequency: const [],
-      );
-}
-
-/// Groups the sales of one calendar month by buyer.
-CustomerReport buildCustomerReport(Iterable<Sale> all, int year, int month) {
-  final sales = all
-      .where((s) => s.occurredAt.year == year && s.occurredAt.month == month)
-      .toList();
-  if (sales.isEmpty) return CustomerReport.empty(year, month);
-
-  final grouped = <String, List<Sale>>{};
-  var total = 0.0;
-  for (final sale in sales) {
-    total += sale.amount;
-    grouped.putIfAbsent(sale.customerKey, () => []).add(sale);
-  }
-
-  final stats = <CustomerStat>[];
-  grouped.forEach((key, list) {
-    var sum = 0.0;
-    var last = list.first.occurredAt;
-    for (final sale in list) {
-      sum += sale.amount;
-      if (sale.occurredAt.isAfter(last)) last = sale.occurredAt;
-    }
-    stats.add(CustomerStat(
-      number: key == 'unknown' ? '' : key,
-      count: list.length,
-      total: sum,
-      lastAt: last,
-    ));
-  });
-
-  final byAmount = [...stats]..sort((a, b) => b.total.compareTo(a.total));
-  final byFrequency = [...stats]
-    ..sort((a, b) {
-      final byCount = b.count.compareTo(a.count);
-      return byCount != 0 ? byCount : b.total.compareTo(a.total);
-    });
-
-  return CustomerReport(
-    year: year,
-    month: month,
-    total: total,
-    count: sales.length,
-    customers: stats.length,
-    byAmount: byAmount,
-    byFrequency: byFrequency,
-  );
+  /// +amount for a sale, -amount for a reversal.
+  double get signedAmount => reversed ? -amount : amount;
 }
 
 /// Parses: "You sell $+0.50 of airtime to 717964546 on 29-11-2026 at 11:14:41
 /// New EVC balance is $+3.85."
 Sale? parseSaleMessage(String body, {String messageId = ''}) {
+  if (parseReversalMessage(body) != null) return null;
+
   final lower = body.toLowerCase();
   if (!lower.contains('you sell') && !lower.contains('you sold')) return null;
   if (lower.contains('failed') || lower.contains('not successful')) return null;
@@ -604,6 +524,10 @@ Sale? parseSaleMessage(String body, {String messageId = ''}) {
   ).firstMatch(body);
   final customer = RegExp(
     r'airtime\s+to\s+([0-9]{6,15})',
+    caseSensitive: false,
+  ).firstMatch(body);
+  final txn = RegExp(
+    r'TransactionID\s+is\s+([0-9A-Za-z]+)',
     caseSensitive: false,
   ).firstMatch(body);
 
@@ -623,6 +547,84 @@ Sale? parseSaleMessage(String body, {String messageId = ''}) {
       int.parse(date.group(6)!),
     ),
     customer: customer?.group(1) ?? '',
+    // Older sale messages put the id in front ("0435... confirmed.") and the
+    // newer ones after "TransactionID is".
+    transactionId: txn?.group(1) ?? _leadingTransactionId(body),
+  );
+}
+
+/// Reads a receipt number that starts the message, as in
+/// "04357400000030142714 confirmed. You sell ...".
+String _leadingTransactionId(String body) {
+  final match = RegExp(r'^\s*([0-9]{12,24})\b').firstMatch(body);
+  return match?.group(1) ?? '';
+}
+
+/// Parses a reversal:
+///
+///   Reversal of transaction 04357400000030142714 has been successfully
+///   reversed on 06/12/2026 at 09:19:05, TransactionID is
+///   04357500000030145565, and $+0.50 is credited to your CPS account.
+///
+/// [originalId] is the id of the sale being reversed; it is what lets the app
+/// subtract this amount from that sale and from the customer who bought it.
+class Reversal {
+  final String messageId;
+  final String originalId;
+  final String transactionId;
+  final double amount;
+  final DateTime occurredAt;
+
+  const Reversal({
+    required this.messageId,
+    required this.originalId,
+    required this.transactionId,
+    required this.amount,
+    required this.occurredAt,
+  });
+}
+
+Reversal? parseReversalMessage(String body, {String messageId = ''}) {
+  final lower = body.toLowerCase();
+  if (!lower.contains('reversal of transaction')) return null;
+  if (!lower.contains('has been') || !lower.contains('reversed')) return null;
+
+  final original = RegExp(
+    r'Reversal\s+of\s+transaction\s+([0-9A-Za-z]+)',
+    caseSensitive: false,
+  ).firstMatch(body);
+  final txn = RegExp(
+    r'TransactionID\s+is\s+([0-9A-Za-z]+)',
+    caseSensitive: false,
+  ).firstMatch(body);
+  final amount = RegExp(
+    r'\$\s*\+?([0-9]+(?:\.[0-9]+)?)\s+is\s+credited',
+    caseSensitive: false,
+  ).firstMatch(body) ??
+      RegExp(r'\$\s*\+?([0-9]+(?:\.[0-9]+)?)', caseSensitive: false)
+          .firstMatch(body);
+  final date = RegExp(
+    r'on\s+(\d{1,2})/(\d{1,2})/(\d{4})\s+at\s+(\d{1,2}):(\d{2}):(\d{2})',
+    caseSensitive: false,
+  ).firstMatch(body);
+
+  if (original == null || amount == null || date == null) return null;
+  final value = double.tryParse(amount.group(1)!);
+  if (value == null) return null;
+
+  return Reversal(
+    messageId: messageId,
+    originalId: original.group(1)!,
+    transactionId: txn?.group(1) ?? '',
+    amount: value,
+    occurredAt: DateTime(
+      int.parse(date.group(3)!),
+      int.parse(date.group(2)!),
+      int.parse(date.group(1)!),
+      int.parse(date.group(4)!),
+      int.parse(date.group(5)!),
+      int.parse(date.group(6)!),
+    ),
   );
 }
 
@@ -640,6 +642,288 @@ List<Voucher> vouchersInMonth(Iterable<Voucher> all, int year, int month) =>
 
 List<Voucher> vouchersOnDay(Iterable<Voucher> all, DateTime day) =>
     all.where((v) => sameDay(v.receivedAt, day)).toList();
+
+// =============================================================================
+// customers (from sale messages, corrected by reversals)
+// =============================================================================
+
+/// One buyer's activity: sales, reversals and the net amount.
+///
+/// A reversal subtracts from the customer who bought the original sale, even
+/// when the reversal arrives in a later month.
+class CustomerStat {
+  final String number;
+
+  /// Sales that were not reversed.
+  final int count;
+
+  /// Net amount: sales minus reversed sales.
+  final double total;
+
+  /// How many of this customer's sales were reversed.
+  final int reversedCount;
+
+  /// Amount credited back by reversals.
+  final double reversedTotal;
+
+  final DateTime lastAt;
+  final DateTime? lastReversalAt;
+
+  /// Given on the phone (or imported from a statement); shown instead of the
+  /// number. Never synced.
+  final String name;
+
+  const CustomerStat({
+    required this.number,
+    required this.count,
+    required this.total,
+    required this.lastAt,
+    this.reversedCount = 0,
+    this.reversedTotal = 0,
+    this.lastReversalAt,
+    this.name = '',
+  });
+
+  CustomerStat withName(String value) => CustomerStat(
+        number: number,
+        count: count,
+        total: total,
+        lastAt: lastAt,
+        reversedCount: reversedCount,
+        reversedTotal: reversedTotal,
+        lastReversalAt: lastReversalAt,
+        name: value,
+      );
+
+  /// Gross sales before reversals.
+  double get gross => total + reversedTotal;
+
+  /// The name if the user gave one, otherwise the number.
+  String get label => name.isNotEmpty ? name : (number.isEmpty ? 'Unknown customer' : number);
+
+  bool get hasName => name.isNotEmpty;
+
+  double get average => count == 0 ? 0 : total / count;
+
+  String get key => number.isEmpty ? 'unknown' : number;
+}
+
+/// Everything one month of the Customers tab needs.
+class CustomerReport {
+  final int year;
+  final int month;
+
+  /// Net sales for the month (sales minus reversals credited in this month).
+  final double total;
+  final int count;
+  final int customers;
+
+  /// Reversals received this month: amount and number.
+  final double reversalTotal;
+  final int reversalCount;
+
+  /// Highest net amount first.
+  final List<CustomerStat> byAmount;
+
+  /// Most sales first.
+  final List<CustomerStat> byFrequency;
+
+  const CustomerReport({
+    required this.year,
+    required this.month,
+    required this.total,
+    required this.count,
+    required this.customers,
+    required this.reversalTotal,
+    required this.reversalCount,
+    required this.byAmount,
+    required this.byFrequency,
+  });
+
+  double get average => count == 0 ? 0 : total / count;
+
+  CustomerStat? get topPayer => byAmount.isEmpty ? null : byAmount.first;
+
+  CustomerStat? get topFrequent => byFrequency.isEmpty ? null : byFrequency.first;
+
+  static CustomerReport empty(int year, int month) => CustomerReport(
+        year: year,
+        month: month,
+        total: 0,
+        count: 0,
+        customers: 0,
+        reversalTotal: 0,
+        reversalCount: 0,
+        byAmount: const [],
+        byFrequency: const [],
+      );
+}
+
+/// Pairs every sale with the reversal that references its TransactionID.
+///
+/// Returns the sales of [year]/[month] with their net values, plus the
+/// reversals received inside that month. A reversal always belongs to the
+/// customer of the original sale, so percentages stay attributable even when
+/// the credit lands in a later month.
+CustomerReport buildCustomerReport(
+  Iterable<Sale> all,
+  int year,
+  int month, {
+  Map<String, String> names = const {},
+}) {
+  final sales = <Sale>[];
+  final reversalBySaleId = <String, List<Sale>>{};
+
+  // Pair first, over every month, so a reversal reaches its original sale.
+  final originals = <String, Sale>{};
+  for (final sale in all) {
+    if (sale.reversed) {
+      final id = sale.transactionId;
+      if (id.isEmpty) continue;
+      reversalBySaleId.putIfAbsent(id, () => []).add(sale);
+    } else if (sale.transactionId.isNotEmpty) {
+      originals[sale.transactionId] = sale;
+    }
+  }
+
+  for (final sale in all) {
+    if (!sale.reversed && sale.occurredAt.year == year && sale.occurredAt.month == month) {
+      sales.add(sale);
+    }
+  }
+
+  bool inMonth(DateTime at) => at.year == year && at.month == month;
+
+  // Reversals credited this month, whatever sale they belong to.
+  var reversalTotal = 0.0;
+  var reversalCount = 0;
+  for (final list in reversalBySaleId.values) {
+    for (final reversal in list) {
+      if (inMonth(reversal.occurredAt)) {
+        reversalTotal += reversal.amount;
+        reversalCount += 1;
+      }
+    }
+  }
+
+  if (sales.isEmpty) {
+    return CustomerReport(
+      year: year,
+      month: month,
+      total: 0,
+      count: 0,
+      customers: 0,
+      reversalTotal: reversalTotal,
+      reversalCount: reversalCount,
+      byAmount: const [],
+      byFrequency: const [],
+    );
+  }
+
+  var netTotal = 0.0;
+  final grouped = <String, List<Sale>>{};
+  for (final sale in sales) {
+    grouped.putIfAbsent(sale.customerKey, () => []).add(sale);
+  }
+
+  final stats = <CustomerStat>[];
+  grouped.forEach((key, list) {
+    var gross = 0.0;
+    var reversed = 0.0;
+    var reversedCount = 0;
+    DateTime? lastReversal;
+    var last = list.first.occurredAt;
+    for (final sale in list) {
+      gross += sale.amount;
+      if (sale.occurredAt.isAfter(last)) last = sale.occurredAt;
+      for (final reversal in reversalBySaleId[sale.transactionId] ?? const <Sale>[]) {
+        reversed += reversal.amount;
+        reversedCount += 1;
+        if (lastReversal == null || reversal.occurredAt.isAfter(lastReversal)) {
+          lastReversal = reversal.occurredAt;
+        }
+      }
+    }
+    final net = gross - reversed;
+    netTotal += net;
+    final number = key == 'unknown' ? '' : key;
+    stats.add(CustomerStat(
+      number: number,
+      count: list.length,
+      total: net,
+      lastAt: last,
+      reversedCount: reversedCount,
+      reversedTotal: reversed,
+      lastReversalAt: lastReversal,
+      name: names[number] ?? '',
+    ));
+  });
+
+  final byAmount = [...stats]..sort((a, b) => b.total.compareTo(a.total));
+  final byFrequency = [...stats]
+    ..sort((a, b) {
+      final byCount = b.count.compareTo(a.count);
+      return byCount != 0 ? byCount : b.total.compareTo(a.total);
+    });
+
+  return CustomerReport(
+    year: year,
+    month: month,
+    total: netTotal,
+    count: sales.length,
+    customers: stats.length,
+    reversalTotal: reversalTotal,
+    reversalCount: reversalCount,
+    byAmount: byAmount,
+    byFrequency: byFrequency,
+  );
+}
+
+/// Every transaction of one customer, newest first, with reversals marked.
+List<CustomerEntry> customerHistory(Iterable<Sale> all, String number) {
+  final sales = all.where((s) =>
+      !s.reversed && s.customerKey == (number.isEmpty ? 'unknown' : number)).toList();
+  final salesById = {
+    for (final sale in sales)
+      if (sale.transactionId.isNotEmpty) sale.transactionId: sale,
+  };
+  final reversalsByOriginal = <String, List<Sale>>{};
+  for (final sale in all) {
+    if (!sale.reversed) continue;
+    if (salesById.containsKey(sale.transactionId)) {
+      reversalsByOriginal.putIfAbsent(sale.transactionId, () => []).add(sale);
+    }
+  }
+
+  final entries = <CustomerEntry>[];
+  for (final sale in sales) {
+    final reversals = reversalsByOriginal[sale.transactionId] ?? const <Sale>[];
+    entries.add(CustomerEntry(
+      sale: sale,
+      reversalAmount: reversals.fold<double>(0, (sum, r) => sum + r.amount),
+      reversalCount: reversals.length,
+    ));
+  }
+  entries.sort((a, b) => b.sale.occurredAt.compareTo(a.sale.occurredAt));
+  return entries;
+}
+
+class CustomerEntry {
+  final Sale sale;
+  final double reversalAmount;
+  final int reversalCount;
+
+  const CustomerEntry({
+    required this.sale,
+    required this.reversalAmount,
+    required this.reversalCount,
+  });
+
+  double get net => sale.amount - reversalAmount;
+
+  bool get isReversed => reversalCount > 0;
+}
+
 
 /// Totals for one calendar month, chart-ready.
 class MonthReport {
@@ -817,16 +1101,21 @@ class SmsInbox {
     return result.isGranted;
   }
 
-  /// Every message from [senders] OR whose body mentions [bodyContains], newest
-  /// first. There is deliberately no cap: old vouchers are as valuable as new
-  /// ones for the monthly reports.
+  /// Every message from [senders] OR whose body mentions any of
+  /// [bodyContains], newest first. There is deliberately no cap: old vouchers
+  /// are as valuable as new ones for the monthly reports.
+  ///
+  /// Reversal messages can arrive from another sender, so they are matched by
+  /// the text "Reversal of transaction" rather than the shortcode.
   Future<List<Map<String, dynamic>>> read({
     List<String> senders = const ['913'],
-    String? bodyContains = payerMsisdn,
+    List<String>? bodyContains,
   }) async {
+    final needles = bodyContains ??
+        const [payerMsisdn, sourceTransactionMarker, sellMarker];
     final rows = await _channel.invokeMethod<List<dynamic>>('readVouchers', {
       'senders': senders,
-      'bodyContains': bodyContains,
+      'bodyContains': needles,
     });
     return (rows ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
@@ -840,11 +1129,12 @@ class SmsInbox {
   Future<SmsSyncResult> sync({
     required String userId,
     List<String> senders = const ['913'],
-    String? bodyContains = payerMsisdn,
+    List<String>? bodyContains,
   }) async {
     final messages = await read(senders: senders, bodyContains: bodyContains);
     final vouchers = <Voucher>[];
     final sales = <Sale>[];
+    final reversals = <Sale>[];
     final unrecognised = <String>[];
 
     for (final m in messages) {
@@ -855,6 +1145,21 @@ class SmsInbox {
         vouchers.add(voucher);
         continue;
       }
+
+      final reversal = parseReversalMessage(body, messageId: id);
+      if (reversal != null) {
+        // Stored as a negative row that points at the sale it credits.
+        reversals.add(Sale(
+          messageId: id,
+          amount: reversal.amount,
+          occurredAt: reversal.occurredAt,
+          customer: '',
+          transactionId: reversal.originalId,
+          reversed: true,
+        ));
+        continue;
+      }
+
       final sale = parseSaleMessage(body, messageId: id);
       if (sale != null) {
         sales.add(sale);
@@ -867,6 +1172,7 @@ class SmsInbox {
 
     await VoucherStore.instance.saveAll(vouchers, userId: userId);
     await VoucherStore.instance.saveSales(sales, userId: userId);
+    await VoucherStore.instance.saveSales(reversals, userId: userId);
 
     return SmsSyncResult(
       read: messages.length,

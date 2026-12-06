@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app_theme.dart';
+import '../customer_names.dart';
 import '../state.dart';
 import '../vouchers.dart';
 import '../widgets.dart';
@@ -9,11 +11,17 @@ enum _Ranking { frequent, paid }
 
 /// Customers built from the sale messages ("You sell ... to [number]").
 /// Two views inside: the most frequent buyers and the ones who paid the most,
-/// for any month.
+/// for any month. Reversals are subtracted from the customer who bought the
+/// original sale.
 class CustomersScreen extends StatefulWidget {
-  const CustomersScreen({super.key, required this.state});
+  const CustomersScreen({
+    super.key,
+    required this.state,
+    required this.names,
+  });
 
   final AppState state;
+  final CustomerNames names;
 
   @override
   State<CustomersScreen> createState() => _CustomersScreenState();
@@ -23,11 +31,15 @@ class _CustomersScreenState extends State<CustomersScreen> {
   late DateTime _month;
   _Ranking _ranking = _Ranking.frequent;
 
+  /// The list starts at 10 and grows by 10 with "Show more".
+  int _visible = 10;
+
   @override
   void initState() {
     super.initState();
     final now = DateTime.now();
     _month = DateTime(now.year, now.month);
+    if (!widget.names.loaded) widget.names.load();
   }
 
   bool get _isCurrentMonth {
@@ -39,176 +51,520 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final next = DateTime(_month.year, _month.month + delta);
     final now = DateTime.now();
     if (next.isAfter(DateTime(now.year, now.month))) return;
-    setState(() => _month = next);
+    setState(() {
+      _month = next;
+      _visible = 10;
+    });
+  }
+
+  void _selectRanking(_Ranking value) {
+    setState(() {
+      _ranking = value;
+      _visible = 10;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = widget.state;
-    final report = state.customerReportFor(_month.year, _month.month);
-    final list = _ranking == _Ranking.frequent ? report.byFrequency : report.byAmount;
+    return AnimatedBuilder(
+      animation: widget.names,
+      builder: (context, _) {
+        final state = widget.state;
+        final report = state.customerReportFor(
+          _month.year,
+          _month.month,
+          names: widget.names.names,
+        );
+        final all = _ranking == _Ranking.frequent
+            ? report.byFrequency
+            : report.byAmount;
+        final list = all.take(_visible).toList();
+        final remaining = all.length - list.length;
 
-    return RefreshIndicator(
-      color: AppColors.brand,
-      onRefresh: () => state.refresh(),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 28),
-        children: [
-          const PageHeader(
-            eyebrow: 'Customers',
-            title: 'Your customers',
-            subtitle: 'Built from the sale messages on this phone',
-          ),
-          const SizedBox(height: 16),
-
-          // ------------------------------------------------ month navigation
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.line),
+        return RefreshIndicator(
+          color: AppColors.brand,
+          onRefresh: () => state.refresh(),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: 28),
+            children: [
+              const PageHeader(
+                eyebrow: 'Customers',
+                title: 'Your customers',
+                subtitle: 'Built from the sale messages on this phone',
               ),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () => _shiftMonth(-1),
-                    icon: const Icon(Icons.chevron_left_rounded),
-                    color: AppColors.ink,
+              const SizedBox(height: 16),
+
+              // ---------------------------------------------- month navigation
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.line),
                   ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        onPressed: () => _shiftMonth(-1),
+                        icon: const Icon(Icons.chevron_left_rounded),
+                        color: AppColors.ink,
+                      ),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Text(
+                              '${monthLabel(_month.month)} ${_month.year}',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              _isCurrentMonth ? 'This month' : 'Past month',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: _isCurrentMonth
+                                    ? AppColors.brand
+                                    : AppColors.muted,
+                                fontWeight: _isCurrentMonth
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _isCurrentMonth ? null : () => _shiftMonth(1),
+                        icon: const Icon(Icons.chevron_right_rounded),
+                        color: _isCurrentMonth
+                            ? AppColors.muted.withValues(alpha: .35)
+                            : AppColors.ink,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // -------------------------------------------------- month totals
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: StatCard(
+                        label: 'Sales',
+                        value: money(report.total),
+                        caption: '${report.count} sale${report.count == 1 ? '' : 's'}',
+                        icon: Icons.payments_outlined,
+                        color: AppColors.green,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: StatCard(
+                        label: 'Customers',
+                        value: '${report.customers}',
+                        caption: 'avg ${money(report.average)} / sale',
+                        icon: Icons.people_outline_rounded,
+                        color: AppColors.violet,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (report.reversalCount > 0 || report.customers > 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 6, 22, 0),
+                  child: Text(
+                    report.reversalCount == 0
+                        ? 'No reversals this month'
+                        : 'Reversals this month: -${money(report.reversalTotal)} '
+                            '(${report.reversalCount})',
+                    style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                  ),
+                ),
+              const SizedBox(height: 16),
+
+              // ------------------------------------------------------- tabs
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: _RankingTabs(value: _ranking, onChanged: _selectRanking),
+              ),
+              const SizedBox(height: 14),
+
+              // -------------------------------------------- highlighted #1
+              if (all.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: _Highlight(
+                    stat: all.first,
+                    frequent: _ranking == _Ranking.frequent,
+                    monthTotal: report.total,
+                  ),
+                ),
+              const SizedBox(height: 14),
+
+              // ------------------------------------------------------- list
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: CardSurface(
+                  padding: EdgeInsets.zero,
+                  child: list.isEmpty
+                      ? EmptyState(
+                          icon: Icons.people_outline_rounded,
+                          title: 'No sales in ${monthLabel(_month.month)}',
+                          message: 'Customers appear here once sale messages '
+                              'arrive from the operator.',
+                        )
+                      : Column(
+                          children: [
+                            for (var i = 0; i < list.length; i++) ...[
+                              if (i > 0) const Divider(height: 1, indent: 34),
+                              _CustomerRow(
+                                rank: i + 1,
+                                stat: list[i],
+                                frequent: _ranking == _Ranking.frequent,
+                                share: _shareOf(list[i], all.first, _ranking),
+                                onTap: () => _openCustomer(list[i]),
+                              ),
+                            ],
+                          ],
+                        ),
+                ),
+              ),
+              if (remaining > 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.ink,
+                      side: const BorderSide(color: AppColors.line),
+                      minimumSize: const Size.fromHeight(46),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                    ),
+                    onPressed: () => setState(() => _visible += 10),
+                    icon: const Icon(Icons.expand_more_rounded, size: 18),
+                    label: Text(
+                      'Show more (${remaining > 10 ? 10 : remaining} of $remaining)',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  'Today: ${money(widget.state.todaySalesTotal)} from '
+                  '${widget.state.todaySalesCount} sale'
+                  '${widget.state.todaySalesCount == 1 ? '' : 's'}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  double _shareOf(CustomerStat stat, CustomerStat top, _Ranking ranking) {
+    if (ranking == _Ranking.frequent) {
+      return top.count == 0 ? 0 : stat.count / top.count;
+    }
+    return top.total == 0 ? 0 : stat.total / top.total;
+  }
+
+  Future<void> _openCustomer(CustomerStat stat) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => CustomerSheet(
+        state: widget.state,
+        names: widget.names,
+        number: stat.number,
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+}
+
+// =============================================================================
+// customer sheet
+// =============================================================================
+
+/// Details for one customer: totals, renaming, calling and the full history.
+class CustomerSheet extends StatefulWidget {
+  const CustomerSheet({
+    super.key,
+    required this.state,
+    required this.names,
+    required this.number,
+  });
+
+  final AppState state;
+  final CustomerNames names;
+  final String number;
+
+  @override
+  State<CustomerSheet> createState() => _CustomerSheetState();
+}
+
+class _CustomerSheetState extends State<CustomerSheet> {
+  /// History starts at 10 and grows by 10.
+  int _visible = 10;
+
+  List<CustomerEntry> get _history => widget.state.historyFor(widget.number);
+
+  double get _gross => _history.fold<double>(0, (sum, e) => sum + e.sale.amount);
+
+  double get _reversed =>
+      _history.fold<double>(0, (sum, e) => sum + e.reversalAmount);
+
+  Future<void> _call() async {
+    final uri = Uri(scheme: 'tel', path: widget.number);
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.platformDefault);
+      if (!ok) throw Exception('no dialer');
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open the dialer for ${widget.number}')),
+      );
+    }
+  }
+
+  Future<void> _rename() async {
+    final current = widget.names.nameFor(widget.number) ?? '';
+    final controller = TextEditingController(text: current);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Customer name'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(
+            hintText: widget.number,
+            helperText: 'Leave empty to show the number again',
+          ),
+          onSubmitted: (value) => Navigator.pop(dialogContext, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.brand),
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved == null) return;
+    await widget.names.setName(widget.number, saved);
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DraggableScrollableSheet(
+      initialChildSize: 0.78,
+      minChildSize: 0.5,
+      maxChildSize: 0.95,
+      expand: false,
+      builder: (context, controller) {
+        final history = _history;
+        final shown = history.take(_visible).toList();
+        final remaining = history.length - shown.length;
+        final name = widget.names.nameFor(widget.number);
+
+        return Container(
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          ),
+          child: ListView(
+            controller: controller,
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: AppColors.line,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
                   Expanded(
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${monthLabel(_month.month)} ${_month.year}',
+                          name?.isNotEmpty == true ? name! : widget.number,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 16,
+                            fontSize: 19,
                             fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
                           ),
                         ),
-                        const SizedBox(height: 1),
-                        Text(
-                          _isCurrentMonth ? 'This month' : 'Past month',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: _isCurrentMonth ? AppColors.brand : AppColors.muted,
-                            fontWeight:
-                                _isCurrentMonth ? FontWeight.w700 : FontWeight.w400,
+                        if (name?.isNotEmpty == true)
+                          Text(
+                            widget.number,
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.muted),
                           ),
-                        ),
                       ],
                     ),
                   ),
                   IconButton(
-                    onPressed: _isCurrentMonth ? null : () => _shiftMonth(1),
-                    icon: const Icon(Icons.chevron_right_rounded),
-                    color: _isCurrentMonth
-                        ? AppColors.muted.withValues(alpha: .35)
-                        : AppColors.ink,
+                    tooltip: 'Call',
+                    style: IconButton.styleFrom(
+                      backgroundColor: AppColors.brandSoft,
+                      foregroundColor: AppColors.brand,
+                    ),
+                    onPressed: widget.number.isEmpty ? null : _call,
+                    icon: const Icon(Icons.call_rounded, size: 19),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'Name this customer',
+                    style: IconButton.styleFrom(
+                      backgroundColor: AppColors.bg,
+                      foregroundColor: AppColors.ink,
+                    ),
+                    onPressed: _rename,
+                    icon: const Icon(Icons.edit_rounded, size: 18),
                   ),
                 ],
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
-          // ------------------------------------------------------ month totals
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Expanded(
-                  child: StatCard(
-                    label: 'Sales',
-                    value: money(report.total),
-                    caption:
-                        '${report.count} sale${report.count == 1 ? '' : 's'}',
-                    icon: Icons.payments_outlined,
-                    color: AppColors.green,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: StatCard(
-                    label: 'Customers',
-                    value: '${report.customers}',
-                    caption: 'avg ${money(report.average)} / sale',
-                    icon: Icons.people_outline_rounded,
-                    color: AppColors.violet,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-
-          // ------------------------------------------------------------ tabs
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: _RankingTabs(
-              value: _ranking,
-              onChanged: (value) => setState(() => _ranking = value),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // -------------------------------------------------------- spotlight
-          if (report.topPayer != null && report.topFrequent != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: _Highlight(
-                stat: _ranking == _Ranking.frequent
-                    ? report.topFrequent!
-                    : report.topPayer!,
-                frequent: _ranking == _Ranking.frequent,
-                monthTotal: report.total,
-              ),
-            ),
-          const SizedBox(height: 14),
-
-          // ----------------------------------------------------------- list
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: CardSurface(
-              padding: EdgeInsets.zero,
-              child: list.isEmpty
-                  ? EmptyState(
-                      icon: Icons.people_outline_rounded,
-                      title: 'No sales in ${monthLabel(_month.month)}',
-                      message: 'Customers appear here once sale messages arrive '
-                          'from the operator.',
-                    )
-                  : Column(
-                      children: [
-                        for (var i = 0; i < list.length; i++) ...[
-                          if (i > 0) const Divider(height: 1, indent: 62),
-                          _CustomerRow(
-                            rank: i + 1,
-                            stat: list[i],
-                            frequent: _ranking == _Ranking.frequent,
-                            share: report.total == 0
-                                ? 0
-                                : (_ranking == _Ranking.frequent
-                                    ? list[i].count / list.first.count
-                                    : list[i].total / list.first.total),
-                          ),
-                        ],
-                      ],
+              // ------------------------------------------------- numbers
+              Row(
+                children: [
+                  Expanded(
+                    child: _Metric(
+                      label: 'NET SALES',
+                      value: money(_gross - _reversed),
+                      color: AppColors.green,
                     ),
-            ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _Metric(
+                      label: 'SALES',
+                      value: '${history.length}',
+                      color: AppColors.violet,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _Metric(
+                      label: 'REVERSALS',
+                      value: _reversed == 0 ? '—' : '-${money(_reversed)}',
+                      color: _reversed == 0 ? AppColors.muted : AppColors.brand,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+
+              const Text('All transactions',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              if (history.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Text('No transactions for this customer.',
+                      style: TextStyle(fontSize: 12.5, color: AppColors.muted)),
+                )
+              else
+                Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.bg,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < shown.length; i++) ...[
+                        if (i > 0) const Divider(height: 1, indent: 14),
+                        _EntryRow(entry: shown[i]),
+                      ],
+                    ],
+                  ),
+                ),
+              if (remaining > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: TextButton(
+                    onPressed: () => setState(() => _visible += 10),
+                    child: Text('Show more (${remaining > 10 ? 10 : remaining} of $remaining)'),
+                  ),
+                ),
+            ],
           ),
-          const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Text(
-              'Today: ${money(state.todaySalesTotal)} from '
-              '${state.todaySalesCount} sale${state.todaySalesCount == 1 ? '' : 's'}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+        );
+      },
+    );
+  }
+}
+
+class _Metric extends StatelessWidget {
+  const _Metric({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.bg,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.label),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: color,
             ),
           ),
         ],
@@ -216,6 +572,80 @@ class _CustomersScreenState extends State<CustomersScreen> {
     );
   }
 }
+
+class _EntryRow extends StatelessWidget {
+  const _EntryRow({required this.entry});
+
+  final CustomerEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final reversed = entry.isReversed;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      child: Row(
+        children: [
+          Icon(
+            reversed ? Icons.undo_rounded : Icons.check_rounded,
+            size: 16,
+            color: reversed ? AppColors.brand : AppColors.green,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${formatDate(entry.sale.occurredAt)} · '
+                  '${formatTime(entry.sale.occurredAt)}',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                if (reversed)
+                  const Text(
+                    'Reversed — credit returned',
+                    style: TextStyle(fontSize: 10.5, color: AppColors.brand),
+                  )
+                else if (entry.sale.transactionId.isNotEmpty)
+                  Text(
+                    entry.sale.transactionId,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 10, color: AppColors.muted),
+                  ),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '${reversed ? '' : '+'}${money(entry.net)}',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: reversed ? AppColors.brand : AppColors.green,
+                ),
+              ),
+              if (reversed)
+                Text(
+                  money(entry.sale.amount),
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.muted,
+                    decoration: TextDecoration.lineThrough,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// list pieces
+// =============================================================================
 
 class _RankingTabs extends StatelessWidget {
   const _RankingTabs({required this.value, required this.onChanged});
@@ -412,91 +842,101 @@ class _CustomerRow extends StatelessWidget {
     required this.stat,
     required this.frequent,
     required this.share,
+    required this.onTap,
   });
 
   final int rank;
   final CustomerStat stat;
   final bool frequent;
   final double share;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final color = frequent ? AppColors.violet : AppColors.brand;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 20,
-            child: Text(
-              '$rank',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: AppColors.muted,
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 20,
+              child: Text(
+                '$rank',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.muted,
+                ),
               ),
             ),
-          ),
-          Container(
-            width: 38,
-            height: 38,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: .12),
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              stat.initials,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w800,
-                color: color,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          stat.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (stat.hasName)
+                        Text(
+                          stat.number,
+                          style: const TextStyle(
+                              fontSize: 10.5, color: AppColors.muted),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${stat.count} sale${stat.count == 1 ? '' : 's'} · '
+                    'avg ${money(stat.average)}'
+                    '${stat.reversedCount > 0 ? ' · ${stat.reversedCount} reversed' : ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.caption,
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: share.clamp(0, 1),
+                      minHeight: 4,
+                      backgroundColor: AppColors.line,
+                      valueColor: AlwaysStoppedAnimation<Color>(color),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  stat.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  money(stat.total),
                   style: const TextStyle(
                     fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  '${stat.count} sale${stat.count == 1 ? '' : 's'} · '
-                  'avg ${money(stat.average)}',
-                  style: AppText.caption,
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
-                  child: LinearProgressIndicator(
-                    value: share.clamp(0, 1),
-                    minHeight: 4,
-                    backgroundColor: AppColors.line,
-                    valueColor: AlwaysStoppedAnimation<Color>(color),
-                  ),
-                ),
+                const Icon(Icons.chevron_right_rounded,
+                    size: 15, color: AppColors.muted),
               ],
             ),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            money(stat.total),
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

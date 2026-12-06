@@ -148,16 +148,23 @@ class AppState extends ChangeNotifier {
   MonthReport reportFor(int year, int month) =>
       buildMonthReport(vouchers, year, month);
 
-  /// Customers are built from the sale messages, not the vouchers.
-  CustomerReport customerReportFor(int year, int month) =>
-      buildCustomerReport(sales, year, month);
+  /// Customers are built from the sale messages, corrected by reversals.
+  CustomerReport customerReportFor(
+    int year,
+    int month, {
+    Map<String, String> names = const {},
+  }) =>
+      buildCustomerReport(sales, year, month, names: names);
+
+  /// Every sale of one customer, newest first, with reversals marked.
+  List<CustomerEntry> historyFor(String number) => customerHistory(sales, number);
 
   double get todaySalesTotal => sales
-      .where((s) => sameDay(s.occurredAt, now))
+      .where((s) => !s.reversed && sameDay(s.occurredAt, now))
       .fold<double>(0, (sum, s) => sum + s.amount);
 
   int get todaySalesCount =>
-      sales.where((s) => sameDay(s.occurredAt, now)).length;
+      sales.where((s) => !s.reversed && sameDay(s.occurredAt, now)).length;
 
   /// Reloads the local list after a statement import.
   Future<void> reloadLocal() async {

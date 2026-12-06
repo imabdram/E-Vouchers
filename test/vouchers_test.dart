@@ -1,4 +1,4 @@
-﻿// The 913 message parser, sale parser and month totals.
+// The 913 message parser, sale parser and month totals.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icc_record_scanner/vouchers.dart';
 
@@ -227,6 +227,106 @@ void main() {
     });
   });
 
+  group('reversals', () {
+    const saleText =
+        '04357400000030142714 confirmed. You sell \$+0.50 of airtime to '
+        '717108790 on 06-12-2026 at 08:15:02 New EVC balance is \$+5.95.';
+    const reversalText =
+        'Reversal of transaction 04357400000030142714 has been successfully '
+        'reversed on 06/12/2026 at 09:19:05, TransactionID is '
+        '04357500000030145565, and \$+0.50 is credited to your CPS account. '
+        'New CPS account balance is \$+4.95.';
+
+    test('a sale keeps its TransactionID', () {
+      final sale = parseSaleMessage(saleText, messageId: 's1')!;
+      expect(sale.transactionId, '04357400000030142714');
+      expect(sale.amount, 0.50);
+      expect(sale.customer, '717108790');
+      expect(sale.reversed, isFalse);
+    });
+
+    test('a reversal names the sale it cancels', () {
+      final reversal = parseReversalMessage(reversalText, messageId: 'r1')!;
+      expect(reversal.originalId, '04357400000030142714');
+      expect(reversal.transactionId, '04357500000030145565');
+      expect(reversal.amount, 0.50);
+      expect(reversal.occurredAt, DateTime(2026, 12, 6, 9, 19, 5));
+    });
+
+    test('a reversal is never parsed as a sale', () {
+      expect(parseSaleMessage(reversalText), isNull);
+    });
+
+    test('the reversal subtracts from the customer and the month', () {
+      final sale = parseSaleMessage(saleText, messageId: 's1')!;
+      final other = Sale(
+        messageId: 's2',
+        amount: 10,
+        occurredAt: DateTime(2026, 12, 5, 10),
+        customer: '717000002',
+        transactionId: 'R2',
+      );
+      final reversal = Sale(
+        messageId: 'r1',
+        amount: 0.50,
+        occurredAt: DateTime(2026, 12, 6, 9, 19, 5),
+        transactionId: '04357400000030142714',
+        reversed: true,
+      );
+
+      final report = buildCustomerReport([sale, other, reversal], 2026, 12);
+      // 10 + a 0.50 sale that was reversed (whole receipt) = 10.00
+      expect(report.total, closeTo(10.00, 0.001));
+      expect(report.reversalTotal, closeTo(0.50, 0.001));
+      expect(report.reversalCount, 1);
+
+      final buyer = report.byAmount.firstWhere((c) => c.number == '717108790');
+      expect(buyer.total, closeTo(0.0, 0.001));
+      expect(buyer.reversedCount, 1);
+      expect(buyer.reversedTotal, closeTo(0.50, 0.001));
+    });
+
+    test('a reversal in a later month still subtracts from that month', () {
+      final sale = Sale(
+        messageId: 's1',
+        amount: 3,
+        occurredAt: DateTime(2026, 11, 30, 10),
+        customer: '717000009',
+        transactionId: 'T1',
+      );
+      final reversal = Sale(
+        messageId: 'r1',
+        amount: 3,
+        occurredAt: DateTime(2026, 12, 1, 9),
+        transactionId: 'T1',
+        reversed: true,
+      );
+      // December receives the credit, so the month that holds the sale drops
+      // to zero and December reports the reversal on its own line.
+      final november = buildCustomerReport([sale, reversal], 2026, 11);
+      expect(november.total, closeTo(0.0, 0.001));
+      expect(november.reversalTotal, 0);
+      final december = buildCustomerReport([sale, reversal], 2026, 12);
+      expect(december.reversalTotal, closeTo(3.0, 0.001));
+      expect(december.reversalCount, 1);
+    });
+
+    test('customer history marks reversed transactions', () {
+      final sale = parseSaleMessage(saleText, messageId: 's1')!;
+      final reversal = Sale(
+        messageId: 'r1',
+        amount: 0.50,
+        occurredAt: DateTime(2026, 12, 6, 9, 19, 5),
+        transactionId: '04357400000030142714',
+        reversed: true,
+      );
+      final history = customerHistory([sale, reversal], '717108790');
+      expect(history.length, 1);
+      expect(history.first.isReversed, isTrue);
+      expect(history.first.net, closeTo(0.0, 0.001));
+    });
+  });
+
   group('money', () {
     test('always two decimals and thousands separators', () {
       expect(money(6), '\$6.00');
@@ -237,4 +337,6 @@ void main() {
     });
   });
 }
+
+
 

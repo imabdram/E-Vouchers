@@ -10,7 +10,9 @@
 // code writes is checked and added before any insert runs.
 import 'package:sqflite/sqflite.dart';
 
-const int kDatabaseVersion = 8;
+/// Version 9 adds reversal tracking to `sales`: the operator's TransactionID and
+/// a flag for rows that are reversals of another sale.
+const int kDatabaseVersion = 9;
 
 /// Every column the app writes to `vouchers`, with the SQL used when it is
 /// missing. Primary keys are handled by _createVouchers instead.
@@ -54,6 +56,12 @@ Future<void> ensureColumns(Database db) async {
     if (!salesColumns.any((c) => c['name'] == 'user_id')) {
       await db.execute('alter table sales add column user_id text');
     }
+    if (!salesColumns.any((c) => c['name'] == 'transaction_ref')) {
+      await db.execute("alter table sales add column transaction_ref text not null default ''");
+    }
+    if (!salesColumns.any((c) => c['name'] == 'reversed')) {
+      await db.execute('alter table sales add column reversed integer not null default 0');
+    }
     if (!salesColumns.any((c) => c['name'] == 'synced')) {
       await db.execute('alter table sales add column synced integer not null default 0');
     }
@@ -90,10 +98,15 @@ Future<void> _createSales(Database db) async {
       amount real not null,
       occurred_at text not null,
       customer text not null default '',
+      transaction_ref text not null default '',
+      reversed integer not null default 0,
       synced integer not null default 0
     )
   ''');
   await db.execute(
     'create index if not exists sales_user_idx on sales(user_id, occurred_at)',
+  );
+  await db.execute(
+    'create index if not exists sales_ref_idx on sales(transaction_ref)',
   );
 }

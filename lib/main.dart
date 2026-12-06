@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'api.dart';
 import 'app_theme.dart';
 import 'change_password_screen.dart';
+import 'customer_names.dart';
 import 'goal.dart';
 import 'login_screen.dart';
 import 'screens/app_menu_drawer.dart';
@@ -134,6 +135,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final AppState _state;
   late final GoalController _goal;
+  late final CustomerNames _names;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   int _tab = 0;
 
@@ -156,6 +158,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       offline: widget.offline,
     )..refresh();
     _goal = GoalController(userId: userId)..load();
+    _names = CustomerNames(userId: userId)..load();
   }
 
   @override
@@ -163,6 +166,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _state.dispose();
     _goal.dispose();
+    _names.dispose();
     super.dispose();
   }
 
@@ -199,7 +203,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ),
                 DailyReportScreen(state: _state),
                 MonthlyReportScreen(state: _state),
-                CustomersScreen(state: _state),
+                CustomersScreen(state: _state, names: _names),
               ],
             ),
           ),
