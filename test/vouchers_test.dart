@@ -1,4 +1,4 @@
-﻿// The 913 message parser, sale parser and month totals.
+// The 913 message parser, sale parser and month totals.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icc_record_scanner/vouchers.dart';
 
@@ -364,21 +364,55 @@ void main() {
       expect(report.reversalTotal, closeTo(5.0, 0.001));
     });
 
-    test('one-time customers are the single visits, oldest first', () {
+    test('bought once: first purchase in 90 days, one visit this month', () {
       final report = buildCustomerReport(sales, 2026, 12, now: now);
+      // 717000001's only sale was reversed; 717000002 bought twice.
       // Oldest first: 1 Dec (717000004) then 2 Dec (717000003).
-      expect(report.oneTime.map((c) => c.number).toList(), ['717000004', '717000003']);
-      expect(report.oneTime.every((c) => c.count == 1), isTrue);
+      expect(report.boughtOnce.map((c) => c.number).toList(),
+          ['717000004', '717000003']);
+      expect(report.boughtOnce.every((c) => c.count == 1), isTrue);
+      // 717000003 bought today? No — 2 Dec; only 717000001/2 did, and neither
+      // qualifies, so nothing new today in this set.
+      expect(report.newToday, 0);
     });
 
-    test('a sale from today is not a long-gone customer yet', () {
+    test('a newcomer who buys today counts as new today', () {
       final report = buildCustomerReport(
         [s('g', 4, DateTime(2026, 12, 6, 9), customer: '717000009', txn: 'X9')],
         2026,
         12,
         now: now,
       );
-      expect(report.oneTime, isEmpty);
+      expect(report.boughtOnce.map((c) => c.number).toList(), ['717000009']);
+      expect(report.newToday, 1);
+    });
+
+    test('long gone: at least 2 earlier sales in 90 days, never returned', () {
+      final history = [
+        // Regular buyer: two sales in October, then one in December, no more.
+        s('h1', 3, DateTime(2026, 10, 5, 10), customer: '717000010', txn: 'Y1'),
+        s('h2', 4, DateTime(2026, 11, 2, 10), customer: '717000010', txn: 'Y2'),
+        s('h3', 6, DateTime(2026, 12, 2, 10), customer: '717000010', txn: 'Y3'),
+        // Bought once long ago, came back in December: not long gone.
+        s('h4', 1, DateTime(2026, 9, 1, 10), customer: '717000011', txn: 'Y4'),
+        s('h5', 2, DateTime(2026, 4, 1, 10), customer: '717000011', txn: 'Y5'),
+        s('h6', 2, DateTime(2026, 12, 3, 10), customer: '717000011', txn: 'Y6'),
+        // Only one sale in the lookback: not long gone either.
+        s('h7', 2, DateTime(2026, 10, 20, 10), customer: '717000012', txn: 'Y7'),
+        s('h8', 2, DateTime(2026, 12, 4, 10), customer: '717000012', txn: 'Y8'),
+      ];
+      final report = buildCustomerReport(history, 2026, 12, now: now);
+      expect(report.longGone.map((c) => c.number).toList(), ['717000010']);
+      expect(report.longGone.first.lastAt, DateTime(2026, 12, 2, 10));
+    });
+
+    test('a regular who bought again this month is in neither list', () {
+      final report = buildCustomerReport(sales, 2026, 12, now: now);
+      final numbers = [
+        ...report.boughtOnce.map((c) => c.number),
+        ...report.longGone.map((c) => c.number),
+      ];
+      expect(numbers.contains('717000002'), isFalse);
     });
   });
 

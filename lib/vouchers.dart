@@ -735,9 +735,16 @@ class CustomerReport {
   /// Most sales first.
   final List<CustomerStat> byFrequency;
 
-  /// Customers whose only sale this month is old: bought once, a while ago.
-  /// Sorted by how long ago that one sale was.
-  final List<CustomerStat> oneTime;
+  /// Customers whose first purchase ever is in this month and was made today.
+  final int newToday;
+
+  /// Customers with exactly one sale this month and no sales in the 90 days
+  /// before it: genuine newcomers of the month.
+  final List<CustomerStat> boughtOnce;
+
+  /// Customers with at least two sales in the 90 days before their single sale
+  /// this month, who never bought again after it.
+  final List<CustomerStat> longGone;
 
   const CustomerReport({
     required this.year,
@@ -753,7 +760,9 @@ class CustomerReport {
     this.todayCount = 0,
     this.todayReversalTotal = 0,
     this.todayReversalCount = 0,
-    this.oneTime = const [],
+    this.newToday = 0,
+    this.boughtOnce = const [],
+    this.longGone = const [],
   });
 
   double get average => count == 0 ? 0 : total / count;
@@ -906,12 +915,47 @@ CustomerReport buildCustomerReport(
       return byCount != 0 ? byCount : b.total.compareTo(a.total);
     });
 
-  // Customers whose single sale was on an earlier day: bought once, then gone.
-  // Ordered from the oldest, which is the "long gone" list.
-  final oneTime = stats
-      .where((s) => s.count == 1 && today.difference(s.lastAt).inDays >= 1)
-      .toList()
-    ..sort((a, b) => a.lastAt.compareTo(b.lastAt));
+  // --- bought once / long gone -------------------------------------------
+  //
+  // Both lists look at the 90 days before each customer's single sale this
+  // month. A customer with more than one sale this month is a regular buyer and
+  // appears in neither list.
+  const lookback = Duration(days: 90);
+  final boughtOnce = <CustomerStat>[];
+  final longGone = <CustomerStat>[];
+  var newToday = 0;
+
+  for (final stat in stats) {
+    if (stat.count != 1) continue;
+
+    final before = all.where((sale) =>
+        !sale.reversed &&
+        sale.customerKey == stat.key &&
+        sale.occurredAt.isBefore(stat.lastAt) &&
+        sale.occurredAt.isAfter(stat.lastAt.subtract(lookback)));
+
+    final earlier = before.length;
+    final after = all.any((sale) =>
+        !sale.reversed &&
+        sale.customerKey == stat.key &&
+        sale.occurredAt.isAfter(stat.lastAt));
+
+    // A sale that was reversed is not a purchase, so it never makes a customer
+    // a newcomer or a long-gone regular.
+    final reversed = stat.reversedCount > 0;
+
+    if (earlier == 0) {
+      if (!reversed) {
+        boughtOnce.add(stat);
+        if (isToday(stat.lastAt)) newToday += 1;
+      }
+    } else if (earlier >= 2 && !after && !reversed) {
+      longGone.add(stat);
+    }
+  }
+
+  boughtOnce.sort((a, b) => a.lastAt.compareTo(b.lastAt));
+  longGone.sort((a, b) => a.lastAt.compareTo(b.lastAt));
 
   return CustomerReport(
     year: year,
@@ -925,9 +969,11 @@ CustomerReport buildCustomerReport(
     todayCount: todayCount,
     todayReversalTotal: todayReversalTotal,
     todayReversalCount: todayReversalCount,
+    newToday: newToday,
     byAmount: byAmount,
     byFrequency: byFrequency,
-    oneTime: oneTime,
+    boughtOnce: boughtOnce,
+    longGone: longGone,
   );
 }
 
@@ -1234,4 +1280,6 @@ class SmsInbox {
     );
   }
 }
+
+
 

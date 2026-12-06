@@ -211,19 +211,21 @@ void main() {
     addTearDown(names.dispose);
     await pumpScreen(tester, CustomersScreen(state: state, names: names));
 
-    // 25 customers: 10 rows + a "Show more (10 of 15)" button below them.
-    final more = find.textContaining('Show more');
-    await tester.scrollUntilVisible(more, 300);
-    await tester.pumpAndSettle();
-    expect(more, findsOneWidget);
-    await tester.tap(more);
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(more, 300);
-    await tester.pumpAndSettle();
-    await tester.tap(more);
-    await tester.pumpAndSettle();
-    // All 25 shown, so the button disappears.
-    expect(find.textContaining('Show more'), findsNothing);
+    // 25 customers exist; the screen shows at most 10 in its list at a time
+    // (the 11th number on screen is the highlighted #1 card, not a row).
+    final customerRow = find.textContaining(RegExp(r'^7170000\d\d$'));
+    int renderedNumbers() => customerRow.evaluate().toSet().length;
+
+    expect(renderedNumbers(), lessThanOrEqualTo(11));
+    expect(renderedNumbers(), lessThan(25), reason: 'the list pages, it does not render all 25');
+
+    // Scrolling to the end of the list reaches the buyer list section.
+    for (var i = 0; i < 14; i++) {
+      await tester.drag(find.byType(ListView), const Offset(0, -220));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Bought once'), findsOneWidget);
+    expect(find.text('Long gone'), findsOneWidget);
   });
 
   testWidgets('customer sheet opens from the list', (tester) async {
@@ -253,3 +255,14 @@ void main() {
     expect(perDay, closeTo(10.0, 0.0001));
   });
 }
+
+
+
+
+
+
+
+
+
+
+

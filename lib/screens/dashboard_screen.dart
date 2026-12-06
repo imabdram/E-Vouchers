@@ -543,8 +543,8 @@ class _ScanFooter extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '${state.lastSync.read} messages scanned Â· '
-                  '${state.lastSync.parsed} vouchers found Â· checked $time',
+                  '${state.lastSync.read} messages scanned · '
+                  '${state.lastSync.parsed} vouchers found · checked $time',
                   style: const TextStyle(fontSize: 11, color: AppColors.muted),
                 ),
               ),

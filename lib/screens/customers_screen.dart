@@ -152,7 +152,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
               ),
               const SizedBox(height: 12),
 
-              // -------------------------------------------------- month totals
+              // -------------------------------------------- sales and customers
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
@@ -177,42 +177,42 @@ class _CustomersScreenState extends State<CustomersScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: _TotalBox(
-                        label: 'Reversals',
-                        value: report.reversalCount == 0
-                            ? money(0)
-                            : '-${money(report.reversalTotal)}',
-                        caption: '${report.reversalCount} reversal'
-                            '${report.reversalCount == 1 ? '' : 's'} this month',
-                        icon: Icons.undo_rounded,
-                        color: AppColors.brand,
-                        valueColor: report.reversalCount == 0
-                            ? AppColors.muted
-                            : AppColors.brand,
+                        label: 'Customers',
+                        value: '${report.customers}',
+                        caption: 'this month',
+                        icon: Icons.people_outline_rounded,
+                        color: AppColors.violet,
                         small: _SmallLine(
-                          label: 'Today',
-                          value: report.todayReversalCount == 0
-                              ? money(0)
-                              : '-${money(report.todayReversalTotal)}',
-                          caption: '${report.todayReversalCount} reversal'
-                              '${report.todayReversalCount == 1 ? '' : 's'}',
-                          color: report.todayReversalCount == 0
-                              ? AppColors.muted
-                              : AppColors.brand,
+                          label: 'New today',
+                          value: '${report.newToday}',
+                          caption: 'first buy in 90 days',
+                          color: AppColors.violet,
                         ),
                       ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(height: 10),
+
+              // Reversals: small and secondary, as a thin vertical strip.
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: _ReversalStrip(
+                  monthTotal: report.reversalTotal,
+                  monthCount: report.reversalCount,
+                  todayTotal: report.todayReversalTotal,
+                  todayCount: report.todayReversalCount,
+                ),
+              ),
               const SizedBox(height: 8),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 22),
                 child: Text(
-                  '${report.customers} customer${report.customers == 1 ? '' : 's'} · '
                   'avg ${money(report.average)} per sale',
                   style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
                 ),
-                ),
+              ),
               const SizedBox(height: 16),
 
               // ------------------------------------------------------- tabs
@@ -283,10 +283,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   ),
                 ),
               const SizedBox(height: 12),
-              _OneTimeSection(
-                customers: report.oneTime,
+              _BuyerLists(
+                boughtOnce: report.boughtOnce,
+                longGone: report.longGone,
                 onTap: _openCustomer,
-                today: DateTime.now(),
               ),
             ],
           ),
@@ -330,7 +330,6 @@ class _TotalBox extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.small,
-    this.valueColor,
   });
 
   final String label;
@@ -339,7 +338,6 @@ class _TotalBox extends StatelessWidget {
   final IconData icon;
   final Color color;
   final Widget small;
-  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -373,7 +371,7 @@ class _TotalBox extends StatelessWidget {
               height: 1,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.4,
-              color: valueColor ?? AppColors.ink,
+              color: AppColors.ink,
             ),
           ),
           const SizedBox(height: 4),
@@ -455,122 +453,175 @@ class _SmallLine extends StatelessWidget {
   }
 }
 
+
 // =============================================================================
-// one-time customers
+// reversal strip
 // =============================================================================
 
-/// Customers who bought once this month and have not come back for a while.
-class _OneTimeSection extends StatefulWidget {
-  const _OneTimeSection({
-    required this.customers,
-    required this.onTap,
-    required this.today,
+/// Reversals are a correction, not a headline, so they get a thin strip:
+/// this month on the left, today on the right.
+class _ReversalStrip extends StatelessWidget {
+  const _ReversalStrip({
+    required this.monthTotal,
+    required this.monthCount,
+    required this.todayTotal,
+    required this.todayCount,
   });
 
-  final List<CustomerStat> customers;
-  final ValueChanged<CustomerStat> onTap;
-  final DateTime today;
-
-  @override
-  State<_OneTimeSection> createState() => _OneTimeSectionState();
-}
-
-class _OneTimeSectionState extends State<_OneTimeSection> {
-  int _visible = 10;
-
-  /// "last week", "last month", "2 months ago" …
-  String _when(DateTime at) {
-    final days = widget.today.difference(at).inDays;
-    if (days < 14) return 'last week';
-    if (days < 31) return '${(days / 7).floor()} weeks ago';
-    final months = (widget.today.year - at.year) * 12 +
-        widget.today.month -
-        at.month -
-        (widget.today.day < at.day ? 1 : 0);
-    if (months <= 1) return 'last month';
-    return '$months months ago';
-  }
+  final double monthTotal;
+  final int monthCount;
+  final double todayTotal;
+  final int todayCount;
 
   @override
   Widget build(BuildContext context) {
-    final customers = widget.customers;
-    if (customers.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: AppColors.bg,
-            borderRadius: BorderRadius.circular(14),
+    final color = monthCount == 0 ? AppColors.muted : AppColors.brand;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.undo_rounded, size: 14, color: AppColors.muted),
+          const SizedBox(width: 7),
+          const Text(
+            'Reversals',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: AppColors.muted,
+            ),
           ),
-          child: const Row(
-            children: [
-              Icon(Icons.person_off_outlined, size: 16, color: AppColors.muted),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'No one-time customers — every customer came back more than once.',
-                  style: TextStyle(fontSize: 11, height: 1.35, color: AppColors.muted),
-                ),
-              ),
-            ],
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              monthCount == 0 ? 'none this month' : '-${money(monthTotal)} ($monthCount)',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color),
+            ),
           ),
-        ),
-      );
-    }
+          Text(
+            todayCount == 0 ? 'today none' : 'today -${money(todayTotal)}',
+            style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
-    final shown = customers.take(_visible).toList();
-    final remaining = customers.length - shown.length;
+// =============================================================================
+// bought once / long gone
+// =============================================================================
+
+/// Two tables behind one switch: the month's newcomers, and the regulars who
+/// stopped buying.
+class _BuyerLists extends StatefulWidget {
+  const _BuyerLists({
+    required this.boughtOnce,
+    required this.longGone,
+    required this.onTap,
+  });
+
+  final List<CustomerStat> boughtOnce;
+  final List<CustomerStat> longGone;
+  final ValueChanged<CustomerStat> onTap;
+
+  @override
+  State<_BuyerLists> createState() => _BuyerListsState();
+}
+
+class _BuyerListsState extends State<_BuyerLists> {
+  bool _showLongGone = false;
+  int _visible = 10;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _showLongGone ? widget.longGone : widget.boughtOnce;
+    final shown = rows.take(_visible).toList();
+    final remaining = rows.length - shown.length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('One-time customers',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                    SizedBox(height: 2),
-                    Text('Bought once this month and never came back',
-                        style: TextStyle(fontSize: 11, color: AppColors.muted)),
-                  ],
-                ),
-              ),
-              Text('${customers.length}',
-                  style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.muted)),
-            ],
-          ),
-        ),
-        Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: CardSurface(
-            padding: EdgeInsets.zero,
-            child: Column(
+          child: Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEBEEF3),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
               children: [
-                for (var i = 0; i < shown.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, indent: 34),
-                  _OneTimeRow(
-                    stat: shown[i],
-                    when: _when(shown[i].lastAt),
-                    onTap: () => widget.onTap(shown[i]),
-                  ),
-                ],
+                _ListTab(
+                  label: 'Bought once',
+                  count: widget.boughtOnce.length,
+                  selected: !_showLongGone,
+                  onTap: () => setState(() {
+                    _showLongGone = false;
+                    _visible = 10;
+                  }),
+                ),
+                _ListTab(
+                  label: 'Long gone',
+                  count: widget.longGone.length,
+                  selected: _showLongGone,
+                  onTap: () => setState(() {
+                    _showLongGone = true;
+                    _visible = 10;
+                  }),
+                ),
               ],
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          child: Text(
+            _showLongGone
+                ? 'At least 2 transactions in the previous 90 days, never came back'
+                : 'First purchase in 90 days, only one visit this month',
+            style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: CardSurface(
+            padding: EdgeInsets.zero,
+            child: rows.isEmpty
+                ? EmptyState(
+                    icon: _showLongGone
+                        ? Icons.history_toggle_off
+                        : Icons.person_add_alt_1_outlined,
+                    title: _showLongGone ? 'Nobody has stopped coming' : 'No new customers',
+                    message: _showLongGone
+                        ? 'Every regular buyer of the last 90 days has bought again.'
+                        : 'Every customer this month either bought before or bought more than once.',
+                  )
+                : Column(
+                    children: [
+                      for (var i = 0; i < shown.length; i++) ...[
+                        if (i > 0) const Divider(height: 1, indent: 14),
+                        _BuyerRow(
+                          stat: shown[i],
+                          longGone: _showLongGone,
+                          onTap: () => widget.onTap(shown[i]),
+                        ),
+                      ],
+                    ],
+                  ),
+          ),
+        ),
         if (remaining > 0)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
             child: TextButton(
               onPressed: () => setState(() => _visible += 10),
               child: Text('Show more (${remaining > 10 ? 10 : remaining} of $remaining)'),
@@ -581,16 +632,97 @@ class _OneTimeSectionState extends State<_OneTimeSection> {
   }
 }
 
-class _OneTimeRow extends StatelessWidget {
-  const _OneTimeRow({
+class _ListTab extends StatelessWidget {
+  const _ListTab({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(11),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: .06),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    color: selected ? AppColors.ink : AppColors.muted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.brandSoft : AppColors.bg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: selected ? AppColors.brand : AppColors.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BuyerRow extends StatelessWidget {
+  const _BuyerRow({
     required this.stat,
-    required this.when,
+    required this.longGone,
     required this.onTap,
   });
 
   final CustomerStat stat;
-  final String when;
+  final bool longGone;
   final VoidCallback onTap;
+
+  /// "last time 12 Nov 2026" — what the long-gone table says under the name.
+  String get _lastTime {
+    final days = DateTime.now().difference(stat.lastAt).inDays;
+    if (days < 14) return 'last time last week · ${formatDate(stat.lastAt)}';
+    if (days < 31) return 'last time ${(days / 7).floor()} weeks ago · ${formatDate(stat.lastAt)}';
+    return 'last time ${formatDate(stat.lastAt)}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -600,9 +732,6 @@ class _OneTimeRow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
         child: Row(
           children: [
-            const Icon(Icons.history_toggle_off,
-                size: 16, color: AppColors.muted),
-            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -611,12 +740,15 @@ class _OneTimeRow extends StatelessWidget {
                     stat.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w700),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '$when · ${formatDate(stat.lastAt)}',
+                    longGone
+                        ? _lastTime
+                        : 'first buy ${formatDate(stat.lastAt)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
                   ),
                 ],
@@ -630,6 +762,8 @@ class _OneTimeRow extends StatelessWidget {
                 color: AppColors.ink,
               ),
             ),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right_rounded, size: 15, color: AppColors.muted),
           ],
         ),
       ),
@@ -1279,3 +1413,4 @@ class _CustomerRow extends StatelessWidget {
     );
   }
 }
+
