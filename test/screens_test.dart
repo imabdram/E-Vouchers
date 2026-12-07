@@ -182,15 +182,55 @@ void main() {
     expect(find.text('Most frequent'), findsOneWidget);
     expect(find.text('Most paid'), findsOneWidget);
 
-    // Switching to "Most paid" keeps the same customer list rendered.
+    // Switching pages keeps the month totals and the list.
     await tester.tap(find.text('Most paid'));
     await tester.pumpAndSettle();
-    expect(find.text('Most paid'), findsOneWidget);
+    expect(find.textContaining('avg'), findsWidgets);
 
-    // Previous month is reachable.
-    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    // Previous month is reachable from the month pill.
+    await tester.tap(find.byTooltip('Previous month'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Past month'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next month'));
+    await tester.pumpAndSettle();
+    expect(find.text('Most frequent'), findsOneWidget);
+  });
+
+  testWidgets('bought once is its own page', (tester) async {
+    final now = DateTime.now();
+    final state = AppState()
+      ..loading = false
+      ..vouchers = const []
+      ..sales = [
+        Sale(
+          messageId: 'a',
+          amount: 5,
+          occurredAt: now.subtract(const Duration(days: 5)),
+          customer: '717000001',
+          transactionId: 'A1',
+        ),
+      ];
+    final names = CustomerNames(userId: 'test-user');
+    addTearDown(names.dispose);
+    await pumpScreen(tester, CustomersScreen(state: state, names: names));
+
+    // Ranking page: totals and the ranking table, no buyer tabs.
+    final pageTab = find.descendant(
+      of: find.byType(Material).first,
+      matching: find.text('Bought once'),
+    );
+    expect(pageTab, findsOneWidget);
+    expect(find.text('Long gone'), findsNothing);
+
+    await tester.tap(pageTab);
+    await tester.pumpAndSettle();
+
+    // Buyer page: the two buyer tables, and the ranking table is gone.
+    expect(find.text('Long gone'), findsOneWidget);
+    expect(find.textContaining('first buy'), findsWidgets);
+
+    await tester.tap(find.text('Long gone'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('never came back'), findsOneWidget);
   });
 
   testWidgets('customer search ignores a leading zero', (tester) async {
@@ -222,7 +262,10 @@ void main() {
 
     // The filter runs on what the box holds, not on a stale value.
     expect(tester.widget<TextField>(search).controller?.text, '0717102026');
-    expect(find.text('717999999'), findsNothing);
+    // The other customer's row is gone; the helper line under the box still
+    // mentions 0717102026, so match on the row rather than the bare number.
+    expect(find.text('1 sale - avg \$7.00'), findsNothing);
+    expect(find.text('1 sale - avg \$5.00'), findsOneWidget);
     expect(find.textContaining('avg \$5.00'), findsOneWidget);
   });
 
@@ -285,12 +328,9 @@ void main() {
     expect(renderedNumbers(), lessThan(25), reason: 'the list pages, it does not render all 25');
 
     // Scrolling to the end of the list reaches the buyer list section.
-    for (var i = 0; i < 14; i++) {
-      await tester.drag(find.byType(ListView), const Offset(0, -220));
-      await tester.pumpAndSettle();
-    }
+    // The page tabs are always at the top of the page.
     expect(find.text('Bought once'), findsOneWidget);
-    expect(find.text('Long gone'), findsOneWidget);
+    expect(find.text('Most paid'), findsOneWidget);
   });
 
   testWidgets('customer sheet opens from the list', (tester) async {

@@ -8,7 +8,7 @@ import '../state.dart';
 import '../vouchers.dart';
 import '../widgets.dart';
 
-enum _Ranking { frequent, paid }
+enum _Ranking { frequent, paid, buyers }
 
 /// Asks for a customer's name in a small dialog. Returns the typed value
 /// (empty means "remove the name"), or null when cancelled.
@@ -73,13 +73,19 @@ class CustomersScreen extends StatefulWidget {
 
 class _CustomersScreenState extends State<CustomersScreen> {
   late DateTime _month;
-  _Ranking _ranking = _Ranking.frequent;
+
+  /// Which page is open. One pair of tabs for the whole screen: the ranking
+  /// pages and the buyer pages are separate pages, not a switch inside a
+  /// switch.
+  _Ranking _page = _Ranking.frequent;
 
   /// Free-text filter over number and name. The search box ignores a leading 0.
   final _search = TextEditingController();
 
-  /// The list starts at 10 and grows by 10 with "Show more".
-  int _visible = 10;
+  /// Each table pages on its own.
+  int _rankingVisible = 10;
+  int _buyersVisible = 10;
+  bool _longGone = false;
 
   @override
   void initState() {
@@ -106,14 +112,19 @@ class _CustomersScreenState extends State<CustomersScreen> {
     if (next.isAfter(DateTime(now.year, now.month))) return;
     setState(() {
       _month = next;
-      _visible = 10;
+      _resetPaging();
     });
   }
 
-  void _selectRanking(_Ranking value) {
+  void _resetPaging() {
+    _rankingVisible = 10;
+    _buyersVisible = 10;
+  }
+
+  void _selectPage(_Ranking value) {
     setState(() {
-      _ranking = value;
-      _visible = 10;
+      _page = value;
+      _resetPaging();
     });
   }
 
@@ -126,15 +137,13 @@ class _CustomersScreenState extends State<CustomersScreen> {
         .toList();
   }
 
-
   @override
   Widget build(BuildContext context) {
     // First read of the database: show the page's shape, not an empty page.
     if (widget.state.loading && widget.state.sales.isEmpty) {
       return const CustomersSkeleton();
     }
-    // Only the month band is rebuilt while typing: the text field keeps its
-    // focus and caret, and the heavy report is not recomputed for it.
+    // Only this builds while typing; the search box repaints itself.
     return AnimatedBuilder(
       animation: _search,
       builder: (context, _) => _buildBody(context),
@@ -145,250 +154,184 @@ class _CustomersScreenState extends State<CustomersScreen> {
     return AnimatedBuilder(
       animation: widget.names,
       builder: (context, _) {
-        final state = widget.state;
-        final report = state.customerReportFor(
+        final report = widget.state.customerReportFor(
           _month.year,
           _month.month,
           names: widget.names.names,
         );
-        final ranking = _ranking == _Ranking.frequent
-            ? report.byFrequency
-            : report.byAmount;
-        final all = _filtered(ranking);
-        final list = all.take(_visible).toList();
-        final remaining = all.length - list.length;
         final searching = _search.text.trim().isNotEmpty;
+        final isRanking =
+            _page == _Ranking.frequent || _page == _Ranking.paid;
 
-        return RefreshIndicator(
-          color: AppColors.brand,
-          onRefresh: () => state.refresh(),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: AppSpace.section),
-            children: [
-              const PageHeader(
-                eyebrow: 'Customers',
-                title: 'Your customers',
-                subtitle: 'Built from the sale messages on this phone',
-              ),
-              const SizedBox(height: AppSpace.card),
-
-              // ---------------------------------------------- month navigation
-              Padding(
-                padding: AppSpace.block,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpace.tight, vertical: AppSpace.tight),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: AppColors.line),
-                  ),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed: () => _shiftMonth(-1),
-                        icon: const Icon(Icons.chevron_left_rounded),
-                        color: AppColors.ink,
-                      ),
-                      Expanded(
-                        child: Column(
-                          children: [
-                            Text(
-                              '${monthLabel(_month.month)} ${_month.year}',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.2,
-                              ),
-                            ),
-                            const SizedBox(height: 1),
-                            Text(
-                              _isCurrentMonth ? 'This month' : 'Past month',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: _isCurrentMonth
-                                    ? AppColors.brand
-                                    : AppColors.muted,
-                                fontWeight: _isCurrentMonth
-                                    ? FontWeight.w700
-                                    : FontWeight.w400,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _isCurrentMonth ? null : () => _shiftMonth(1),
-                        icon: const Icon(Icons.chevron_right_rounded),
-                        color: _isCurrentMonth
-                            ? AppColors.muted.withValues(alpha: .35)
-                            : AppColors.ink,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpace.card),
-
-              // -------------------------------------------- sales and customers
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        return Column(
+          children: [
+            Expanded(
+              child: RefreshIndicator(
+                color: AppColors.brand,
+                onRefresh: () => widget.state.refresh(),
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.only(bottom: AppSpace.section),
                   children: [
-                    Expanded(
-                      child: _TotalBox(
-                        label: 'Sales',
-                        value: money(report.total),
-                        caption: '${report.count} sale${report.count == 1 ? '' : 's'}',
-                        icon: Icons.payments_outlined,
-                        color: AppColors.green,
-                        small: _SmallLine(
-                          label: 'Today',
-                          value: money(report.todayTotal),
-                          caption: '${report.todayCount} sale'
-                              '${report.todayCount == 1 ? '' : 's'}',
-                          color: AppColors.green,
-                        ),
+                    const PageHeader(
+                      eyebrow: 'Customers',
+                      title: 'Your customers',
+                      subtitle: 'Built from the sale messages on this phone',
+                    ),
+                    const SizedBox(height: AppSpace.card),
+
+                    // -------------------------------------------------- page tabs
+                    Padding(
+                      padding: AppSpace.block,
+                      child: _RankingTabs(value: _page, onChanged: _selectPage),
+                    ),
+                    const SizedBox(height: AppSpace.card),
+
+                    // -------------------------------------- month + search row
+                    Padding(
+                      padding: AppSpace.block,
+                      child: Row(
+                        children: [
+                          _MonthStepper(
+                            month: _month,
+                            isCurrent: _isCurrentMonth,
+                            onShift: _shiftMonth,
+                          ),
+                          const SizedBox(width: AppSpace.tight),
+                          Expanded(child: _SearchField(controller: _search)),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _TotalBox(
-                        label: 'Customers',
-                        value: '${report.customers}',
-                        caption: 'this month',
-                        icon: Icons.people_outline_rounded,
-                        color: AppColors.violet,
-                        small: _SmallLine(
-                          label: 'New today',
-                          value: '${report.newToday}',
-                          caption: 'first buy in 90 days',
-                          color: AppColors.violet,
-                        ),
-                      ),
-                    ),
+                    const SizedBox(height: AppSpace.card),
+
+                    if (isRanking)
+                      ..._rankingPage(report, searching)
+                    else
+                      ..._buyersPage(report, searching),
                   ],
                 ),
               ),
-              const SizedBox(height: AppSpace.card),
-
-              // Reversals: small and secondary, as a thin strip.
-              Padding(
-                padding: AppSpace.block,
-                child: _ReversalStrip(
-                  monthTotal: report.reversalTotal,
-                  monthCount: report.reversalCount,
-                  todayTotal: report.todayReversalTotal,
-                  todayCount: report.todayReversalCount,
-                ),
-              ),
-              const SizedBox(height: AppSpace.tight),
-
-              // --------------------------------------------------- search box
-              Padding(
-                padding: AppSpace.block,
-                child: _SearchField(controller: _search),
-              ),
-              const SizedBox(height: AppSpace.tight),
-              Padding(
-                padding: AppSpace.block,
-                child: Text(
-                  'avg ${money(report.average)} per sale',
-                  style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
-                ),
-              ),
-              const SizedBox(height: AppSpace.card),
-
-              // ------------------------------------------------------- tabs
-              Padding(
-                padding: AppSpace.block,
-                child: _RankingTabs(value: _ranking, onChanged: _selectRanking),
-              ),
-              const SizedBox(height: AppSpace.card),
-
-              // -------------------------------------------- highlighted #1
-              if (all.isNotEmpty && !searching)
-                Padding(
-                  padding: AppSpace.block,
-                  child: _Highlight(
-                    stat: all.first,
-                    frequent: _ranking == _Ranking.frequent,
-                    monthTotal: report.total,
-                  ),
-                ),
-              if (all.isNotEmpty && !searching) const SizedBox(height: AppSpace.card),
-
-              // ------------------------------------------------------- list
-              Padding(
-                padding: AppSpace.block,
-                child: CardSurface(
-                  padding: EdgeInsets.zero,
-                  child: list.isEmpty
-                      ? EmptyState(
-                          icon: searching
-                              ? Icons.search_off_rounded
-                              : Icons.people_outline_rounded,
-                          title: searching
-                              ? 'No customer matches'
-                              : 'No sales in ${monthLabel(_month.month)}',
-                          message: searching
-                              ? 'Nothing found for "${_search.text.trim()}". '
-                                  'Make sure it is a customer of this month.'
-                              : 'Customers appear here once sale messages '
-                                  'arrive from the operator.',
-                        )
-                      : Column(
-                          children: [
-                            for (var i = 0; i < list.length; i++) ...[
-                              if (i > 0) const Divider(height: 1, indent: 34),
-                              _CustomerRow(
-                                rank: i + 1,
-                                stat: list[i],
-                                frequent: _ranking == _Ranking.frequent,
-                                share: _shareOf(list[i], all.first, _ranking),
-                                onTap: () => _openCustomer(list[i]),
-                                onLongPress: () => _renameInline(list[i]),
-                              ),
-                            ],
-                          ],
-                        ),
-                ),
-              ),
-              if (remaining > 0)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                      AppSpace.section, AppSpace.tight, AppSpace.section, 0),
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.ink,
-                      side: const BorderSide(color: AppColors.line),
-                      minimumSize: const Size.fromHeight(kTouchTarget),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                    ),
-                    onPressed: () => setState(() => _visible += 10),
-                    icon: const Icon(Icons.expand_more_rounded, size: 18),
-                    label: Text(
-                      'Show more (${remaining > 10 ? 10 : remaining} of $remaining)',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              const SizedBox(height: AppSpace.section),
-              _BuyerLists(
-                boughtOnce: _filtered(report.boughtOnce),
-                longGone: _filtered(report.longGone),
-                onTap: _openCustomer,
-                onLongPress: _renameInline,
-              ),
-            ],
-          ),
+            ),
+          ],
         );
       },
     );
+  }
+
+  /// The two ranking tables share the month totals, the search results and the
+  /// #1 highlight above the list.
+  List<Widget> _rankingPage(CustomerReport report, bool searching) {
+    final rows = _page == _Ranking.frequent
+        ? report.byFrequency
+        : report.byAmount;
+    final all = _filtered(rows);
+    final list = all.take(_rankingVisible).toList();
+    final remaining = all.length - list.length;
+
+    return [
+      Padding(
+        padding: AppSpace.block,
+        child: _TotalsRow(report: report, paid: _page == _Ranking.paid),
+      ),
+      const SizedBox(height: AppSpace.card),
+      _BuyerListCard(
+        rows: list,
+        remaining: remaining,
+        emptyIcon:
+            searching ? Icons.search_off_rounded : Icons.people_outline_rounded,
+        emptyTitle: searching
+            ? 'No customer matches'
+            : 'No sales in ${monthLabel(_month.month)}',
+        emptyMessage: searching
+            ? 'Nothing found for "${_search.text.trim()}". '
+                'Make sure it is a customer of this month.'
+            : 'Customers appear here once sale messages arrive from the operator.',
+        onShowMore: () => setState(() => _rankingVisible += 10),
+        rowBuilder: (i) => _CustomerRow(
+          rank: i + 1,
+          stat: list[i],
+          frequent: _page == _Ranking.frequent,
+          share: _shareOf(list[i], all.first, _page),
+          onTap: () => _openCustomer(list[i]),
+          onLongPress: () => _renameInline(list[i]),
+        ),
+      ),
+    ];
+  }
+
+  /// The bought-once and long-gone tables, one at a time.
+  List<Widget> _buyersPage(CustomerReport report, bool searching) {
+    final rows = _filtered(_longGone ? report.longGone : report.boughtOnce);
+    final shown = rows.take(_buyersVisible).toList();
+    final remaining = rows.length - shown.length;
+
+    return [
+      Padding(
+        padding: AppSpace.block,
+        child: Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: const Color(0xFFEBEEF3),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            children: [
+              _ListTab(
+                label: 'Bought once',
+                count: _filtered(report.boughtOnce).length,
+                selected: !_longGone,
+                onTap: () => setState(() {
+                  _longGone = false;
+                  _buyersVisible = 10;
+                }),
+              ),
+              _ListTab(
+                label: 'Long gone',
+                count: _filtered(report.longGone).length,
+                selected: _longGone,
+                onTap: () => setState(() {
+                  _longGone = true;
+                  _buyersVisible = 10;
+                }),
+              ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: AppSpace.tight),
+      Padding(
+        padding: AppSpace.block,
+        child: Text(
+          _longGone
+              ? 'At least 2 transactions in the previous 90 days, never came back'
+              : 'First purchase in 90 days, only one visit this month',
+          style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+        ),
+      ),
+      const SizedBox(height: AppSpace.tight),
+      _BuyerListCard(
+        rows: shown,
+        remaining: remaining,
+        emptyIcon: _longGone
+            ? Icons.history_toggle_off
+            : Icons.person_add_alt_1_outlined,
+        emptyTitle: searching
+            ? 'No customer matches'
+            : (_longGone ? 'Nobody has stopped coming' : 'No new customers'),
+        emptyMessage: searching
+            ? 'Nothing found for "${_search.text.trim()}".'
+            : (_longGone
+                ? 'Every regular buyer of the last 90 days has bought again.'
+                : 'Every customer this month either bought before or bought more than once.'),
+        onShowMore: () => setState(() => _buyersVisible += 10),
+        rowBuilder: (i) => _BuyerRow(
+          stat: shown[i],
+          longGone: _longGone,
+          onTap: () => _openCustomer(shown[i]),
+          onLongPress: () => _renameInline(shown[i]),
+        ),
+      ),
+    ];
   }
 
   /// Long-press a row to type a name in place; the sheet is not opened.
@@ -403,8 +346,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
     if (mounted) setState(() {});
   }
 
-  double _shareOf(CustomerStat stat, CustomerStat top, _Ranking ranking) {
-    if (ranking == _Ranking.frequent) {
+  double _shareOf(CustomerStat stat, CustomerStat top, _Ranking page) {
+    if (page == _Ranking.frequent) {
       return top.count == 0 ? 0 : stat.count / top.count;
     }
     return top.total == 0 ? 0 : stat.total / top.total;
@@ -425,6 +368,195 @@ class _CustomersScreenState extends State<CustomersScreen> {
   }
 }
 
+/// The month totals, the reversal strip and the #1 highlight, shared by both
+/// ranking pages.
+class _TotalsRow extends StatelessWidget {
+  const _TotalsRow({required this.report, required this.paid});
+
+  final CustomerReport report;
+
+  /// Which ranking page is on screen, so the #1 card says the right thing.
+  final bool paid;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = paid ? report.topPayer : report.topFrequent;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _TotalBox(
+                label: 'Sales',
+                value: money(report.total),
+                caption: '${report.count} sale${report.count == 1 ? '' : 's'} · '
+                    'avg ${money(report.average)}',
+                icon: Icons.payments_outlined,
+                color: AppColors.green,
+                small: _SmallLine(
+                  label: 'Today',
+                  value: money(report.todayTotal),
+                  caption: '${report.todayCount} sale'
+                      '${report.todayCount == 1 ? '' : 's'}',
+                  color: AppColors.green,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpace.tight),
+            Expanded(
+              child: _TotalBox(
+                label: 'Customers',
+                value: '${report.customers}',
+                caption: 'this month',
+                icon: Icons.people_outline_rounded,
+                color: AppColors.violet,
+                small: _SmallLine(
+                  label: 'New today',
+                  value: '${report.newToday}',
+                  caption: 'first buy in 90 days',
+                  color: AppColors.violet,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.tight),
+        _ReversalStrip(
+          monthTotal: report.reversalTotal,
+          monthCount: report.reversalCount,
+          todayTotal: report.todayReversalTotal,
+          todayCount: report.todayReversalCount,
+        ),
+        if (top != null) ...[
+          const SizedBox(height: AppSpace.card),
+          _Highlight(
+            stat: top,
+            frequent: !paid,
+            monthTotal: report.total,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Month arrows in a compact pill, sitting next to the search box.
+class _MonthStepper extends StatelessWidget {
+  const _MonthStepper({
+    required this.month,
+    required this.isCurrent,
+    required this.onShift,
+  });
+
+  final DateTime month;
+  final bool isCurrent;
+  final ValueChanged<int> onShift;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: kTouchTarget,
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: () => onShift(-1),
+            iconSize: 18,
+            tooltip: 'Previous month',
+            icon: const Icon(Icons.chevron_left_rounded),
+          ),
+          Text(
+            '${monthLabel(month.month).substring(0, 3)} ${month.year}',
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+          ),
+          IconButton(
+            onPressed: isCurrent ? null : () => onShift(1),
+            iconSize: 18,
+            tooltip: 'Next month',
+            icon: const Icon(Icons.chevron_right_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A table with its own empty state and its own "Show more".
+class _BuyerListCard extends StatelessWidget {
+  const _BuyerListCard({
+    required this.rows,
+    required this.remaining,
+    required this.emptyIcon,
+    required this.emptyTitle,
+    required this.emptyMessage,
+    required this.onShowMore,
+    required this.rowBuilder,
+  });
+
+  final List<Object?> rows;
+  final int remaining;
+  final IconData emptyIcon;
+  final String emptyTitle;
+  final String emptyMessage;
+  final VoidCallback onShowMore;
+  final Widget Function(int index) rowBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: AppSpace.block,
+          child: CardSurface(
+            padding: EdgeInsets.zero,
+            child: rows.isEmpty
+                ? EmptyState(
+                    icon: emptyIcon,
+                    title: emptyTitle,
+                    message: emptyMessage,
+                  )
+                : Column(
+                    children: [
+                      for (var i = 0; i < rows.length; i++) ...[
+                        if (i > 0) const Divider(height: 1, indent: 34),
+                        rowBuilder(i),
+                      ],
+                    ],
+                  ),
+          ),
+        ),
+        if (remaining > 0)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.ink,
+                side: const BorderSide(color: AppColors.line),
+                minimumSize: const Size.fromHeight(kTouchTarget),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+              onPressed: onShowMore,
+              icon: const Icon(Icons.expand_more_rounded, size: 18),
+              label: Text(
+                'Show more (${remaining > 10 ? 10 : remaining} of $remaining)',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// The search box. It owns its own rebuild, so typing never rebuilds the
 /// report above or below it.
 class _SearchField extends StatelessWidget {
@@ -441,8 +573,8 @@ class _SearchField extends StatelessWidget {
         textInputAction: TextInputAction.search,
         keyboardType: TextInputType.phone,
         decoration: InputDecoration(
-          hintText: 'Search number or name',
-          helperText: 'Leading 0 is ignored: 0717102026 = 717102026',
+          hintText: 'Number or name',
+          helperText: 'Leading 0 ignored',
           helperStyle: const TextStyle(fontSize: 10.5, color: AppColors.muted),
           prefixIcon: const Icon(Icons.search_rounded, size: 20),
           suffixIcon: value.text.isEmpty
@@ -736,124 +868,6 @@ class _ReversalStrip extends StatelessWidget {
 // =============================================================================
 // bought once / long gone
 // =============================================================================
-
-/// The month's newcomers and the regulars who stopped buying, as one table
-/// whose rows switch between the two lists.
-class _BuyerLists extends StatefulWidget {
-  const _BuyerLists({
-    required this.boughtOnce,
-    required this.longGone,
-    required this.onTap,
-    required this.onLongPress,
-  });
-
-  final List<CustomerStat> boughtOnce;
-  final List<CustomerStat> longGone;
-  final ValueChanged<CustomerStat> onTap;
-  final ValueChanged<CustomerStat> onLongPress;
-
-  @override
-  State<_BuyerLists> createState() => _BuyerListsState();
-}
-
-class _BuyerListsState extends State<_BuyerLists> {
-  bool _showLongGone = false;
-  int _visible = 10;
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = _showLongGone ? widget.longGone : widget.boughtOnce;
-    final shown = rows.take(_visible).toList();
-    final remaining = rows.length - shown.length;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: AppSpace.block,
-          child: Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEBEEF3),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: [
-                _ListTab(
-                  label: 'Bought once',
-                  count: widget.boughtOnce.length,
-                  selected: !_showLongGone,
-                  onTap: () => setState(() {
-                    _showLongGone = false;
-                    _visible = 10;
-                  }),
-                ),
-                _ListTab(
-                  label: 'Long gone',
-                  count: widget.longGone.length,
-                  selected: _showLongGone,
-                  onTap: () => setState(() {
-                    _showLongGone = true;
-                    _visible = 10;
-                  }),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSpace.tight),
-        Padding(
-          padding: AppSpace.block,
-          child: Text(
-            _showLongGone
-                ? 'At least 2 transactions in the previous 90 days, never came back'
-                : 'First purchase in 90 days, only one visit this month',
-            style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
-          ),
-        ),
-        const SizedBox(height: AppSpace.tight),
-        Padding(
-          padding: AppSpace.block,
-          child: CardSurface(
-            padding: EdgeInsets.zero,
-            child: rows.isEmpty
-                ? EmptyState(
-                    icon: _showLongGone
-                        ? Icons.history_toggle_off
-                        : Icons.person_add_alt_1_outlined,
-                    title: _showLongGone ? 'Nobody has stopped coming' : 'No new customers',
-                    message: _showLongGone
-                        ? 'Every regular buyer of the last 90 days has bought again.'
-                        : 'Every customer this month either bought before or bought more than once.',
-                  )
-                : Column(
-                    children: [
-                      for (var i = 0; i < shown.length; i++) ...[
-                        if (i > 0) const Divider(height: 1, indent: 16),
-                        _BuyerRow(
-                          stat: shown[i],
-                          longGone: _showLongGone,
-                          onTap: () => widget.onTap(shown[i]),
-                          onLongPress: () => widget.onLongPress(shown[i]),
-                        ),
-                      ],
-                    ],
-                  ),
-          ),
-        ),
-        if (remaining > 0)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-                AppSpace.section, AppSpace.tight, AppSpace.section, 0),
-            child: TextButton(
-              onPressed: () => setState(() => _visible += 10),
-              child: Text('Show more (${remaining > 10 ? 10 : remaining} of $remaining)'),
-            ),
-          ),
-      ],
-    );
-  }
-}
 
 class _ListTab extends StatelessWidget {
   const _ListTab({
@@ -1355,6 +1369,12 @@ class _RankingTabs extends StatelessWidget {
             icon: Icons.workspace_premium_rounded,
             selected: value == _Ranking.paid,
             onTap: () => onChanged(_Ranking.paid),
+          ),
+          _Tab(
+            label: 'Bought once',
+            icon: Icons.person_add_alt_1_outlined,
+            selected: value == _Ranking.buyers,
+            onTap: () => onChanged(_Ranking.buyers),
           ),
         ],
       ),
