@@ -61,8 +61,8 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final vouchers = widget.state.vouchersOn(_day)
-      ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+    // The day's vouchers are computed once per build, not once per widget.
+    final vouchers = widget.state.dayVouchers(_day);
     final total = vouchers.fold<double>(0, (sum, v) => sum + v.amount);
     final average = vouchers.isEmpty ? 0.0 : total / vouchers.length;
 
@@ -246,7 +246,7 @@ class _WeekStrip extends StatelessWidget {
               child: _WeekDay(
                 day: monday.add(Duration(days: i)),
                 isSelected: sameDay(monday.add(Duration(days: i)), selected),
-                hasData: state.vouchersOn(monday.add(Duration(days: i))).isNotEmpty,
+                hasData: state.dayVouchers(monday.add(Duration(days: i))).isNotEmpty,
                 isFuture: monday.add(Duration(days: i)).isAfter(DateTime.now()),
                 onTap: () => onSelect(monday.add(Duration(days: i))),
               ),

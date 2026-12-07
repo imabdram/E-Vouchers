@@ -116,11 +116,27 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Replaces the in-memory lists and drops every cached derived number.
+  ///
+  /// Everything that scans the whole history (month reports, customer
+  /// rankings) is computed from these two lists, so they are only ever set
+  /// here — never assigned directly, which is what keeps the caches honest.
+  void _setData(List<Voucher> newVouchers, List<Sale> newSales) {
+    vouchers = newVouchers;
+    sales = newSales;
+    _dataRevision += 1;
+    _vouchersByMonth.clear();
+    _vouchersByDay.clear();
+    _customerReports.clear();
+    _monthTotals.clear();
+  }
+
   Future<void> _loadLocal() async {
     if (userId.isEmpty) return;
     VoucherStore.instance.setUser(userId);
-    vouchers = await VoucherStore.instance.all();
-    sales = await VoucherStore.instance.allSales();
+    final loadedVouchers = await VoucherStore.instance.all();
+    final loadedSales = await VoucherStore.instance.allSales();
+    _setData(loadedVouchers, loadedSales);
   }
 
   // ---------------------------------------------------------------------------
@@ -129,8 +145,70 @@ class AppState extends ChangeNotifier {
 
   DateTime get now => DateTime.now();
 
-  MonthReport get thisMonth =>
-      buildMonthReport(vouchers, now.year, now.month);
+  /// Bumped whenever [vouchers] or [sales] change; screens cache against it.
+  int get dataRevision => _dataRevision;
+  int _dataRevision = 0;
+
+  /// Vouchers of one month, newest first. Built once per month per data load.
+  final Map<int, List<Voucher>> _vouchersByMonth = {};
+
+  List<Voucher> vouchersInMonth(int year, int month) {
+    final key = year * 12 + month;
+    return _vouchersByMonth.putIfAbsent(key, () => [
+          for (final v in vouchers)
+            if (v.receivedAt.year == year && v.receivedAt.month == month) v,
+        ]);
+  }
+
+  final Map<int, List<Voucher>> _vouchersByDay = {};
+
+  /// Vouchers of one day, newest first. Cached per data load so the daily tab
+  /// and its week strip do not rescan the whole history on every frame.
+  List<Voucher> dayVouchers(DateTime day) {
+    final key = day.year * 10000 + day.month * 100 + day.day;
+    return _vouchersByDay.putIfAbsent(key, () {
+      final list = [
+        for (final v in vouchers)
+          if (sameDay(v.receivedAt, day)) v,
+      ]..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+      return list;
+    });
+  }
+
+  /// "yyyy-mm" → total, for the home chart. One pass, then cached.
+  final Map<int, double> _monthTotals = {};
+
+  /// Total received in a month, without building that month's full report.
+  double monthTotal(int year, int month) {
+    final key = year * 12 + month;
+    final cached = _monthTotals[key];
+    if (cached != null) return cached;
+    var sum = 0.0;
+    for (final v in vouchers) {
+      if (v.receivedAt.year == year && v.receivedAt.month == month) sum += v.amount;
+    }
+    _monthTotals[key] = sum;
+    return sum;
+  }
+
+  final Map<int, CustomerReport> _customerReports = {};
+
+  /// Cached per month, invalidated whenever the data or the names change.
+  /// Accounts for tens of thousands of rows must not be rebuilt on every frame.
+  CustomerReport customerReportFor(
+    int year,
+    int month, {
+    Map<String, String> names = const {},
+  }) {
+    final key = year * 12 + month;
+    final cached = _customerReports[key];
+    if (cached != null && cached.names.length == names.length) return cached;
+    final report = buildCustomerReport(sales, year, month, names: names, now: now);
+    _customerReports[key] = report;
+    return report;
+  }
+
+  MonthReport get thisMonth => reportFor(now.year, now.month);
 
   List<Voucher> get todayVouchers => vouchersOnDay(vouchers, now);
 
@@ -146,25 +224,37 @@ class AppState extends ChangeNotifier {
   List<Voucher> vouchersOn(DateTime day) => vouchersOnDay(vouchers, day);
 
   MonthReport reportFor(int year, int month) =>
-      buildMonthReport(vouchers, year, month);
-
-  /// Customers are built from the sale messages, corrected by reversals.
-  CustomerReport customerReportFor(
-    int year,
-    int month, {
-    Map<String, String> names = const {},
-  }) =>
-      buildCustomerReport(sales, year, month, names: names, now: now);
+      buildMonthReport(vouchersInMonth(year, month), year, month);
 
   /// Every sale of one customer, newest first, with reversals marked.
   List<CustomerEntry> historyFor(String number) => customerHistory(sales, number);
 
-  double get todaySalesTotal => sales
-      .where((s) => !s.reversed && sameDay(s.occurredAt, now))
-      .fold<double>(0, (sum, s) => sum + s.amount);
+  /// Sales that were not reversed, newest first. Scans once per data load.
+  late List<Sale> _liveSales = <Sale>[];
 
-  int get todaySalesCount =>
-      sales.where((s) => !s.reversed && sameDay(s.occurredAt, now)).length;
+  List<Sale> get liveSales {
+    if (_liveSalesRevision != _dataRevision) {
+      _liveSales = [for (final s in sales) if (!s.reversed) s];
+      _liveSalesRevision = _dataRevision;
+    }
+    return _liveSales;
+  }
+
+  int _liveSalesRevision = -1;
+
+  double get todaySalesTotal {
+    final today = now;
+    var sum = 0.0;
+    for (final s in liveSales) {
+      if (sameDay(s.occurredAt, today)) sum += s.amount;
+    }
+    return sum;
+  }
+
+  int get todaySalesCount {
+    final today = now;
+    return liveSales.where((s) => sameDay(s.occurredAt, today)).length;
+  }
 
   /// Reloads the local list after a statement import.
   Future<void> reloadLocal() async {
@@ -174,11 +264,18 @@ class AppState extends ChangeNotifier {
 
   bool get hasData => vouchers.isNotEmpty;
 
-  double get todaySales => sales
-      .where((s) => sameDay(s.occurredAt, now))
-      .fold<double>(0, (sum, s) => sum + s.amount);
+  double get todaySales {
+    final today = now;
+    return liveSales
+        .where((s) => sameDay(s.occurredAt, today))
+        .fold<double>(0, (sum, s) => sum + s.amount);
+  }
 
-  double get monthSales => sales
-      .where((s) => s.occurredAt.year == now.year && s.occurredAt.month == now.month)
-      .fold<double>(0, (sum, s) => sum + s.amount);
+  double get monthSales {
+    final today = now;
+    return liveSales
+        .where((s) =>
+            s.occurredAt.year == today.year && s.occurredAt.month == today.month)
+        .fold<double>(0, (sum, s) => sum + s.amount);
+  }
 }

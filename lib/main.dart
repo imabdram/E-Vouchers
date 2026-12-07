@@ -6,6 +6,7 @@ import 'app_theme.dart';
 import 'change_password_screen.dart';
 import 'customer_names.dart';
 import 'goal.dart';
+import 'instrumented_tab.dart';
 import 'login_screen.dart';
 import 'screens/app_menu_drawer.dart';
 import 'screens/customers_screen.dart';
@@ -170,6 +171,41 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// The four tabs, built on demand for [InstrumentedTab].
+  Widget _tabBody(int index) {
+    switch (index) {
+      case 0:
+        return InstrumentedTab(
+          name: 'home',
+          state: _state,
+          child: DashboardScreen(
+            state: _state,
+            goal: _goal,
+            onOpenMonthly: () => setState(() => _tab = 2),
+            onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
+          ),
+        );
+      case 1:
+        return InstrumentedTab(
+          name: 'daily',
+          state: _state,
+          child: DailyReportScreen(state: _state),
+        );
+      case 2:
+        return InstrumentedTab(
+          name: 'monthly',
+          state: _state,
+          child: MonthlyReportScreen(state: _state),
+        );
+      default:
+        return InstrumentedTab(
+          name: 'customers',
+          state: _state,
+          child: CustomersScreen(state: _state, names: _names),
+        );
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
@@ -192,18 +228,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           drawerEnableOpenDragGesture: false,
           body: SafeArea(
             bottom: false,
+            // Each tab listens to the data itself. Wrapping only the
+            // IndexedStack rebuilt the shell but left a tab showing the values
+            // it captured the first time it was built.
             child: IndexedStack(
               index: _tab,
               children: [
-                DashboardScreen(
-                  state: _state,
-                  goal: _goal,
-                  onOpenMonthly: () => setState(() => _tab = 2),
-                  onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
-                ),
-                DailyReportScreen(state: _state),
-                MonthlyReportScreen(state: _state),
-                CustomersScreen(state: _state, names: _names),
+                // Only the visible tab is built. The other three stay mounted
+                // but are skipped, so a data change costs one tab's summaries
+                // rather than four, and first launch does not build the whole
+                // app before the home screen appears.
+                for (var i = 0; i < _tabs.length; i++)
+                  TickerMode(
+                    enabled: i == _tab,
+                    child: Offstage(
+                      offstage: i != _tab,
+                      child: _tabBody(i),
+                    ),
+                  ),
               ],
             ),
           ),

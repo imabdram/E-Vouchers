@@ -757,6 +757,10 @@ class CustomerReport {
   /// Most sales first.
   final List<CustomerStat> byFrequency;
 
+  /// The names the report was built with. Used as the cache key: an empty map
+  /// and a map with entries can never share a cached report.
+  final Map<String, String> names;
+
   /// Customers whose first purchase ever is in this month and was made today.
   final int newToday;
 
@@ -785,6 +789,7 @@ class CustomerReport {
     this.newToday = 0,
     this.boughtOnce = const [],
     this.longGone = const [],
+    this.names = const {},
   });
 
   double get average => count == 0 ? 0 : total / count;
@@ -992,6 +997,7 @@ CustomerReport buildCustomerReport(
     todayReversalTotal: todayReversalTotal,
     todayReversalCount: todayReversalCount,
     newToday: newToday,
+    names: names,
     byAmount: byAmount,
     byFrequency: byFrequency,
     boughtOnce: boughtOnce,

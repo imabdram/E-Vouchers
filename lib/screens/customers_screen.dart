@@ -126,15 +126,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
         .toList();
   }
 
-  void _clearSearch() {
-    _search.clear();
-    setState(() => _visible = 10);
-  }
-
-  /// Rebuilds when the box changes; the filter reads the box directly.
-  void _onSearchChanged(String _) {
-    setState(() => _visible = 10);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -142,6 +133,15 @@ class _CustomersScreenState extends State<CustomersScreen> {
     if (widget.state.loading && widget.state.sales.isEmpty) {
       return const CustomersSkeleton();
     }
+    // Only the month band is rebuilt while typing: the text field keeps its
+    // focus and caret, and the heavy report is not recomputed for it.
+    return AnimatedBuilder(
+      animation: _search,
+      builder: (context, _) => _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     return AnimatedBuilder(
       animation: widget.names,
       builder: (context, _) {
@@ -289,25 +289,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
               // --------------------------------------------------- search box
               Padding(
                 padding: AppSpace.block,
-                child: TextField(
-                  controller: _search,
-                  textInputAction: TextInputAction.search,
-                  keyboardType: TextInputType.phone,
-                  onChanged: _onSearchChanged,
-                  decoration: InputDecoration(
-                    hintText: 'Search number or name',
-                    helperText: 'Leading 0 is ignored: 0717102026 = 717102026',
-                    helperStyle: const TextStyle(fontSize: 10.5, color: AppColors.muted),
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                    suffixIcon: searching
-                        ? IconButton(
-                            tooltip: 'Clear',
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: _clearSearch,
-                          )
-                        : null,
-                  ),
-                ),
+                child: _SearchField(controller: _search),
               ),
               const SizedBox(height: AppSpace.tight),
               Padding(
@@ -440,6 +422,39 @@ class _CustomersScreenState extends State<CustomersScreen> {
       ),
     );
     if (mounted) setState(() {});
+  }
+}
+
+/// The search box. It owns its own rebuild, so typing never rebuilds the
+/// report above or below it.
+class _SearchField extends StatelessWidget {
+  const _SearchField({required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) => TextField(
+        controller: controller,
+        textInputAction: TextInputAction.search,
+        keyboardType: TextInputType.phone,
+        decoration: InputDecoration(
+          hintText: 'Search number or name',
+          helperText: 'Leading 0 is ignored: 0717102026 = 717102026',
+          helperStyle: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+          prefixIcon: const Icon(Icons.search_rounded, size: 20),
+          suffixIcon: value.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear',
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: controller.clear,
+                ),
+        ),
+      ),
+    );
   }
 }
 
