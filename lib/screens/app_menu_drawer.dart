@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
+import '../spacing.dart';
 import '../change_password_screen.dart';
 import '../session.dart';
 
@@ -37,7 +38,7 @@ class AppMenuDrawer extends StatelessWidget {
           children: [
             // ---------------------------------------------------------- user
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+              padding: const EdgeInsets.fromLTRB(AppSpace.section, AppSpace.section, AppSpace.section, AppSpace.card),
               child: Row(
                 children: [
                   CircleAvatar(
@@ -210,7 +211,7 @@ class AppMenuDrawer extends StatelessWidget {
             // ------------------------------------------------- offline note
             if (offline)
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+                padding: const EdgeInsets.fromLTRB(AppSpace.section, 12, 20, 18),
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -240,7 +241,7 @@ class AppMenuDrawer extends StatelessWidget {
             else ...[
               const Divider(height: 1),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+                padding: const EdgeInsets.fromLTRB(AppSpace.section, 12, 20, 18),
                 child: SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(

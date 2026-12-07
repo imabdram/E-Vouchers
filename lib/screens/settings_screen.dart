@@ -2,6 +2,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
+import '../spacing.dart';
 import '../change_password_screen.dart';
 import '../session.dart';
 import '../statement_import.dart';
@@ -100,7 +101,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => Container(
-        padding: const EdgeInsets.fromLTRB(22, 12, 22, 26),
+        padding: const EdgeInsets.fromLTRB(AppSpace.section, AppSpace.card, AppSpace.section, AppSpace.section),
         decoration: const BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
@@ -211,7 +212,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (!widget.offline && widget.session != null) ...[
           // Account
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
             child: CardSurface(
               padding: EdgeInsets.zero,
               onTap: _openAccount,
@@ -247,7 +248,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         // SMS access
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: CardSurface(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -309,7 +310,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         // Statement import
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: CardSurface(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -373,7 +374,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         // Counting rules
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: CardSurface(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -416,7 +417,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         // About
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: CardSurface(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

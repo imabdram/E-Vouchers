@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
+import '../spacing.dart';
 import '../report_export.dart';
 import '../state.dart';
 import '../vouchers.dart';
@@ -98,7 +99,7 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
         ),
         const SizedBox(height: 16),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: _MonthSwitcher(
             month: _month,
             onPrevious: () => _shiftMonth(-1),
@@ -107,7 +108,7 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
         ),
         const SizedBox(height: 16),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: Row(
             children: [
               Expanded(
@@ -134,7 +135,7 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
         ),
         const SizedBox(height: 10),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: Row(
             children: [
               Expanded(
@@ -166,9 +167,9 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
           caption: 'Tap a bar to see that day',
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: CardSurface(
-            padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
+            padding: const EdgeInsets.fromLTRB(AppSpace.section, 16, 14, 12),
             child: Column(
               children: [
                 DailyBarChart(
@@ -224,7 +225,7 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
           caption: 'Who sent vouchers this month',
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: CardSurface(
             padding: EdgeInsets.zero,
             child: report.senders.isEmpty

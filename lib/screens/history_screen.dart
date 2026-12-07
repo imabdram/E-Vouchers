@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
+import '../spacing.dart';
 import '../state.dart';
 import '../vouchers.dart';
 import '../widgets.dart';
@@ -45,7 +46,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ),
         const SizedBox(height: 14),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -73,7 +74,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ),
         const SizedBox(height: 12),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: Row(
             children: [
               Text(
@@ -107,7 +108,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       'import an operator statement from Settings.',
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+                  padding: const EdgeInsets.fromLTRB(AppSpace.section, 4, 20, 28),
                   itemCount: all.length,
                   itemBuilder: (context, index) {
                     final voucher = all[index];
@@ -158,7 +159,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
-        padding: const EdgeInsets.fromLTRB(22, 12, 22, 28),
+        padding: const EdgeInsets.fromLTRB(AppSpace.section, AppSpace.card, AppSpace.section, AppSpace.section),
         decoration: const BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.vertical(top: Radius.circular(26)),

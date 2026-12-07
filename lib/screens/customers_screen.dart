@@ -2,12 +2,56 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_theme.dart';
+import '../spacing.dart';
 import '../customer_names.dart';
 import '../state.dart';
 import '../vouchers.dart';
 import '../widgets.dart';
 
 enum _Ranking { frequent, paid }
+
+/// Asks for a customer's name in a small dialog. Returns the typed value
+/// (empty means "remove the name"), or null when cancelled.
+Future<String?> promptCustomerName({
+  required BuildContext context,
+  required String number,
+  String current = '',
+}) async {
+  final controller = TextEditingController(text: current);
+  try {
+    return await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Customer name'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(
+            hintText: number,
+            helperText: 'Leave empty to show the number again',
+          ),
+          onSubmitted: (value) => Navigator.pop(dialogContext, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.brand),
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  } finally {
+    // Disposed only after the route is gone; doing it while the field still
+    // paints threw "TextEditingController was used after being disposed".
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+  }
+}
 
 /// Customers built from the sale messages ("You sell ... to [number]").
 /// Two views inside: the most frequent buyers and the ones who paid the most,
@@ -31,6 +75,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
   late DateTime _month;
   _Ranking _ranking = _Ranking.frequent;
 
+  /// Free-text filter over number and name. The search box ignores a leading 0.
+  final _search = TextEditingController();
+
   /// The list starts at 10 and grows by 10 with "Show more".
   int _visible = 10;
 
@@ -40,6 +87,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final now = DateTime.now();
     _month = DateTime(now.year, now.month);
     if (!widget.names.loaded) widget.names.load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   bool get _isCurrentMonth {
@@ -64,8 +117,31 @@ class _CustomersScreenState extends State<CustomersScreen> {
     });
   }
 
+  /// The rows matching the search box, before paging.
+  List<CustomerStat> _filtered(List<CustomerStat> rows) {
+    final q = _search.text.trim();
+    if (q.isEmpty) return rows;
+    return rows
+        .where((c) => customerMatches(q, number: c.number, name: c.name))
+        .toList();
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    setState(() => _visible = 10);
+  }
+
+  /// Rebuilds when the box changes; the filter reads the box directly.
+  void _onSearchChanged(String _) {
+    setState(() => _visible = 10);
+  }
+
   @override
   Widget build(BuildContext context) {
+    // First read of the database: show the page's shape, not an empty page.
+    if (widget.state.loading && widget.state.sales.isEmpty) {
+      return const CustomersSkeleton();
+    }
     return AnimatedBuilder(
       animation: widget.names,
       builder: (context, _) {
@@ -75,31 +151,34 @@ class _CustomersScreenState extends State<CustomersScreen> {
           _month.month,
           names: widget.names.names,
         );
-        final all = _ranking == _Ranking.frequent
+        final ranking = _ranking == _Ranking.frequent
             ? report.byFrequency
             : report.byAmount;
+        final all = _filtered(ranking);
         final list = all.take(_visible).toList();
         final remaining = all.length - list.length;
+        final searching = _search.text.trim().isNotEmpty;
 
         return RefreshIndicator(
           color: AppColors.brand,
           onRefresh: () => state.refresh(),
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 28),
+            padding: const EdgeInsets.only(bottom: AppSpace.section),
             children: [
               const PageHeader(
                 eyebrow: 'Customers',
                 title: 'Your customers',
                 subtitle: 'Built from the sale messages on this phone',
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpace.card),
 
               // ---------------------------------------------- month navigation
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: AppSpace.block,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpace.tight, vertical: AppSpace.tight),
                   decoration: BoxDecoration(
                     color: AppColors.surface,
                     borderRadius: BorderRadius.circular(18),
@@ -150,11 +229,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpace.card),
 
               // -------------------------------------------- sales and customers
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -193,11 +272,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpace.card),
 
-              // Reversals: small and secondary, as a thin vertical strip.
+              // Reversals: small and secondary, as a thin strip.
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: AppSpace.block,
                 child: _ReversalStrip(
                   monthTotal: report.reversalTotal,
                   monthCount: report.reversalCount,
@@ -205,46 +284,78 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   todayCount: report.todayReversalCount,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpace.tight),
+
+              // --------------------------------------------------- search box
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 22),
+                padding: AppSpace.block,
+                child: TextField(
+                  controller: _search,
+                  textInputAction: TextInputAction.search,
+                  keyboardType: TextInputType.phone,
+                  onChanged: _onSearchChanged,
+                  decoration: InputDecoration(
+                    hintText: 'Search number or name',
+                    helperText: 'Leading 0 is ignored: 0717102026 = 717102026',
+                    helperStyle: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: searching
+                        ? IconButton(
+                            tooltip: 'Clear',
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: _clearSearch,
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpace.tight),
+              Padding(
+                padding: AppSpace.block,
                 child: Text(
                   'avg ${money(report.average)} per sale',
                   style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpace.card),
 
               // ------------------------------------------------------- tabs
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: AppSpace.block,
                 child: _RankingTabs(value: _ranking, onChanged: _selectRanking),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: AppSpace.card),
 
               // -------------------------------------------- highlighted #1
-              if (all.isNotEmpty)
+              if (all.isNotEmpty && !searching)
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  padding: AppSpace.block,
                   child: _Highlight(
                     stat: all.first,
                     frequent: _ranking == _Ranking.frequent,
                     monthTotal: report.total,
                   ),
                 ),
-              const SizedBox(height: 14),
+              if (all.isNotEmpty && !searching) const SizedBox(height: AppSpace.card),
 
               // ------------------------------------------------------- list
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: AppSpace.block,
                 child: CardSurface(
                   padding: EdgeInsets.zero,
                   child: list.isEmpty
                       ? EmptyState(
-                          icon: Icons.people_outline_rounded,
-                          title: 'No sales in ${monthLabel(_month.month)}',
-                          message: 'Customers appear here once sale messages '
-                              'arrive from the operator.',
+                          icon: searching
+                              ? Icons.search_off_rounded
+                              : Icons.people_outline_rounded,
+                          title: searching
+                              ? 'No customer matches'
+                              : 'No sales in ${monthLabel(_month.month)}',
+                          message: searching
+                              ? 'Nothing found for "${_search.text.trim()}". '
+                                  'Make sure it is a customer of this month.'
+                              : 'Customers appear here once sale messages '
+                                  'arrive from the operator.',
                         )
                       : Column(
                           children: [
@@ -256,6 +367,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                 frequent: _ranking == _Ranking.frequent,
                                 share: _shareOf(list[i], all.first, _ranking),
                                 onTap: () => _openCustomer(list[i]),
+                                onLongPress: () => _renameInline(list[i]),
                               ),
                             ],
                           ],
@@ -264,12 +376,13 @@ class _CustomersScreenState extends State<CustomersScreen> {
               ),
               if (remaining > 0)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  padding: EdgeInsets.fromLTRB(
+                      AppSpace.section, AppSpace.tight, AppSpace.section, 0),
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.ink,
                       side: const BorderSide(color: AppColors.line),
-                      minimumSize: const Size.fromHeight(46),
+                      minimumSize: const Size.fromHeight(kTouchTarget),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(13),
                       ),
@@ -282,17 +395,30 @@ class _CustomersScreenState extends State<CustomersScreen> {
                     ),
                   ),
                 ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpace.section),
               _BuyerLists(
-                boughtOnce: report.boughtOnce,
-                longGone: report.longGone,
+                boughtOnce: _filtered(report.boughtOnce),
+                longGone: _filtered(report.longGone),
                 onTap: _openCustomer,
+                onLongPress: _renameInline,
               ),
             ],
           ),
         );
       },
     );
+  }
+
+  /// Long-press a row to type a name in place; the sheet is not opened.
+  Future<void> _renameInline(CustomerStat stat) async {
+    final saved = await promptCustomerName(
+      context: context,
+      number: stat.number,
+      current: widget.names.nameFor(stat.number) ?? '',
+    );
+    if (saved == null) return;
+    await widget.names.setName(stat.number, saved);
+    if (mounted) setState(() {});
   }
 
   double _shareOf(CustomerStat stat, CustomerStat top, _Ranking ranking) {
@@ -314,6 +440,84 @@ class _CustomersScreenState extends State<CustomersScreen> {
       ),
     );
     if (mounted) setState(() {});
+  }
+}
+
+// =============================================================================
+// loading skeleton
+// =============================================================================
+
+/// The Customers page in grey while the first read of the database finishes.
+class CustomersSkeleton extends StatelessWidget {
+  const CustomersSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Shimmer(
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: AppSpace.section),
+        children: [
+          const PageHeader(
+            eyebrow: 'Customers',
+            title: 'Your customers',
+            subtitle: 'Built from the sale messages on this phone',
+          ),
+          const SizedBox(height: AppSpace.card),
+          Padding(
+            padding: AppSpace.block,
+            child: CardSurface(
+              child: const Row(
+                children: [
+                  SkeletonBox(width: 28, height: 28, radius: 6),
+                  SizedBox(width: AppSpace.card),
+                  Expanded(child: SkeletonBox(height: 16, radius: 5)),
+                  SizedBox(width: AppSpace.card),
+                  SkeletonBox(width: 28, height: 28, radius: 6),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpace.card),
+          Padding(
+            padding: AppSpace.block,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: const [
+                Expanded(child: SkeletonCard(height: 150)),
+                SizedBox(width: AppSpace.card),
+                Expanded(child: SkeletonCard(height: 150)),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpace.card),
+          Padding(
+            padding: AppSpace.block,
+            child: const SkeletonBox(height: 40, radius: 14),
+          ),
+          const SizedBox(height: AppSpace.card),
+          Padding(
+            padding: AppSpace.block,
+            child: const SkeletonBox(height: 44, radius: 12),
+          ),
+          const SizedBox(height: AppSpace.card),
+          Padding(
+            padding: AppSpace.block,
+            child: CardSurface(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  for (var i = 0; i < 6; i++) ...[
+                    if (i > 0) const Divider(height: 1),
+                    const SkeletonRow(),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -342,7 +546,7 @@ class _TotalBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: AppSpace.cardPadding,
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(18),
@@ -518,18 +722,20 @@ class _ReversalStrip extends StatelessWidget {
 // bought once / long gone
 // =============================================================================
 
-/// Two tables behind one switch: the month's newcomers, and the regulars who
-/// stopped buying.
+/// The month's newcomers and the regulars who stopped buying, as one table
+/// whose rows switch between the two lists.
 class _BuyerLists extends StatefulWidget {
   const _BuyerLists({
     required this.boughtOnce,
     required this.longGone,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final List<CustomerStat> boughtOnce;
   final List<CustomerStat> longGone;
   final ValueChanged<CustomerStat> onTap;
+  final ValueChanged<CustomerStat> onLongPress;
 
   @override
   State<_BuyerLists> createState() => _BuyerListsState();
@@ -549,7 +755,7 @@ class _BuyerListsState extends State<_BuyerLists> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: AppSpace.block,
           child: Container(
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
@@ -580,9 +786,9 @@ class _BuyerListsState extends State<_BuyerLists> {
             ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpace.tight),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22),
+          padding: AppSpace.block,
           child: Text(
             _showLongGone
                 ? 'At least 2 transactions in the previous 90 days, never came back'
@@ -590,9 +796,9 @@ class _BuyerListsState extends State<_BuyerLists> {
             style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpace.tight),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: AppSpace.block,
           child: CardSurface(
             padding: EdgeInsets.zero,
             child: rows.isEmpty
@@ -608,11 +814,12 @@ class _BuyerListsState extends State<_BuyerLists> {
                 : Column(
                     children: [
                       for (var i = 0; i < shown.length; i++) ...[
-                        if (i > 0) const Divider(height: 1, indent: 14),
+                        if (i > 0) const Divider(height: 1, indent: 16),
                         _BuyerRow(
                           stat: shown[i],
                           longGone: _showLongGone,
                           onTap: () => widget.onTap(shown[i]),
+                          onLongPress: () => widget.onLongPress(shown[i]),
                         ),
                       ],
                     ],
@@ -621,7 +828,8 @@ class _BuyerListsState extends State<_BuyerLists> {
         ),
         if (remaining > 0)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            padding: EdgeInsets.fromLTRB(
+                AppSpace.section, AppSpace.tight, AppSpace.section, 0),
             child: TextButton(
               onPressed: () => setState(() => _visible += 10),
               child: Text('Show more (${remaining > 10 ? 10 : remaining} of $remaining)'),
@@ -652,7 +860,8 @@ class _ListTab extends StatelessWidget {
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 9),
+          constraints: const BoxConstraints(minHeight: kTouchTarget - 14),
+          padding: const EdgeInsets.symmetric(vertical: AppSpace.tight),
           decoration: BoxDecoration(
             color: selected ? Colors.white : Colors.transparent,
             borderRadius: BorderRadius.circular(11),
@@ -710,17 +919,21 @@ class _BuyerRow extends StatelessWidget {
     required this.stat,
     required this.longGone,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final CustomerStat stat;
   final bool longGone;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
-  /// "last time 12 Nov 2026" — what the long-gone table says under the name.
+  /// "last time 12 Nov 2026" Ã¢â‚¬â€ what the long-gone table says under the name.
   String get _lastTime {
     final days = DateTime.now().difference(stat.lastAt).inDays;
-    if (days < 14) return 'last time last week · ${formatDate(stat.lastAt)}';
-    if (days < 31) return 'last time ${(days / 7).floor()} weeks ago · ${formatDate(stat.lastAt)}';
+    if (days < 14) return 'last time last week - ${formatDate(stat.lastAt)}';
+    if (days < 31) {
+      return 'last time ${(days / 7).floor()} weeks ago - ${formatDate(stat.lastAt)}';
+    }
     return 'last time ${formatDate(stat.lastAt)}';
   }
 
@@ -728,43 +941,49 @@ class _BuyerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    stat.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    longGone
-                        ? _lastTime
-                        : 'first buy ${formatDate(stat.lastAt)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
-                  ),
-                ],
+      onLongPress: onLongPress,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: kTouchTarget),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.card, vertical: AppSpace.tight),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      stat.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      longGone
+                          ? _lastTime
+                          : 'first buy ${formatDate(stat.lastAt)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Text(
-              money(stat.total),
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
+              Text(
+                money(stat.total),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
-            const Icon(Icons.chevron_right_rounded, size: 15, color: AppColors.muted),
-          ],
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right_rounded, size: 15, color: AppColors.muted),
+            ],
+          ),
         ),
       ),
     );
@@ -817,36 +1036,11 @@ class _CustomerSheetState extends State<CustomerSheet> {
   }
 
   Future<void> _rename() async {
-    final current = widget.names.nameFor(widget.number) ?? '';
-    final controller = TextEditingController(text: current);
-    final saved = await showDialog<String>(
+    final saved = await promptCustomerName(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Customer name'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: InputDecoration(
-            hintText: widget.number,
-            helperText: 'Leave empty to show the number again',
-          ),
-          onSubmitted: (value) => Navigator.pop(dialogContext, value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.brand),
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      number: widget.number,
+      current: widget.names.nameFor(widget.number) ?? '',
     );
-    controller.dispose();
     if (saved == null) return;
     await widget.names.setName(widget.number, saved);
     if (mounted) setState(() {});
@@ -872,7 +1066,7 @@ class _CustomerSheetState extends State<CustomerSheet> {
           ),
           child: ListView(
             controller: controller,
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+            padding: const EdgeInsets.fromLTRB(AppSpace.section, 10, 20, 24),
             children: [
               Center(
                 child: Container(
@@ -954,7 +1148,7 @@ class _CustomerSheetState extends State<CustomerSheet> {
                   Expanded(
                     child: _Metric(
                       label: 'REVERSALS',
-                      value: _reversed == 0 ? '—' : '-${money(_reversed)}',
+                      value: _reversed == 0 ? 'Ã¢â‚¬â€' : '-${money(_reversed)}',
                       color: _reversed == 0 ? AppColors.muted : AppColors.brand,
                     ),
                   ),
@@ -1016,7 +1210,7 @@ class _Metric extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: AppSpace.cardPadding,
       decoration: BoxDecoration(
         color: AppColors.bg,
         borderRadius: BorderRadius.circular(14),
@@ -1054,7 +1248,7 @@ class _EntryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final reversed = entry.isReversed;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      padding: const EdgeInsets.fromLTRB(AppSpace.section, 10, 14, 10),
       child: Row(
         children: [
           Icon(
@@ -1074,7 +1268,7 @@ class _EntryRow extends StatelessWidget {
                 ),
                 if (reversed)
                   const Text(
-                    'Reversed — credit returned',
+                    'Reversed Ã¢â‚¬â€ credit returned',
                     style: TextStyle(fontSize: 10.5, color: AppColors.brand),
                   )
                 else if (entry.sale.transactionId.isNotEmpty)
@@ -1232,7 +1426,7 @@ class _Highlight extends StatelessWidget {
     final share = monthTotal == 0 ? 0.0 : stat.total / monthTotal;
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: AppSpace.cardPadding,
       decoration: BoxDecoration(color: soft, borderRadius: BorderRadius.circular(18)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1315,6 +1509,7 @@ class _CustomerRow extends StatelessWidget {
     required this.frequent,
     required this.share,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final int rank;
@@ -1322,95 +1517,104 @@ class _CustomerRow extends StatelessWidget {
   final bool frequent;
   final double share;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final color = frequent ? AppColors.violet : AppColors.brand;
     return InkWell(
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 20,
-              child: Text(
-                '$rank',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.muted,
+      onLongPress: onLongPress,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: kTouchTarget + 24),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.card, vertical: AppSpace.tight),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 20,
+                child: Text(
+                  '$rank',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted,
+                  ),
                 ),
               ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          stat.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            stat.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
+                        if (stat.hasName)
+                          Text(
+                            stat.number,
+                            style: const TextStyle(
+                                fontSize: 10.5, color: AppColors.muted),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${stat.count} sale${stat.count == 1 ? '' : 's'} - '
+                      'avg ${money(stat.average)}'
+                      '${stat.reversedCount > 0 ? ' - ${stat.reversedCount} reversed' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.caption,
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: LinearProgressIndicator(
+                        value: share.clamp(0, 1),
+                        minHeight: 4,
+                        backgroundColor: AppColors.line,
+                        valueColor: AlwaysStoppedAnimation<Color>(color),
                       ),
-                      if (stat.hasName)
-                        Text(
-                          stat.number,
-                          style: const TextStyle(
-                              fontSize: 10.5, color: AppColors.muted),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpace.tight),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
                   Text(
-                    '${stat.count} sale${stat.count == 1 ? '' : 's'} · '
-                    'avg ${money(stat.average)}'
-                    '${stat.reversedCount > 0 ? ' · ${stat.reversedCount} reversed' : ''}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption,
-                  ),
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(99),
-                    child: LinearProgressIndicator(
-                      value: share.clamp(0, 1),
-                      minHeight: 4,
-                      backgroundColor: AppColors.line,
-                      valueColor: AlwaysStoppedAnimation<Color>(color),
+                    money(stat.total),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
                     ),
                   ),
+                  const SizedBox(height: 2),
+                  const Icon(Icons.chevron_right_rounded,
+                      size: 16, color: AppColors.muted),
                 ],
               ),
-            ),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  money(stat.total),
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                const Icon(Icons.chevron_right_rounded,
-                    size: 15, color: AppColors.muted),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
+
+
 

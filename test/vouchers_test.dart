@@ -416,6 +416,31 @@ void main() {
     });
   });
 
+  group('customer search', () {
+    const number = '252717102026';
+
+    test('a leading zero is ignored', () {
+      expect(customerMatches('0717102026', number: number, name: ''), isTrue);
+      expect(customerMatches('717102026', number: number, name: ''), isTrue);
+    });
+
+    test('partial numbers match', () {
+      expect(customerMatches('710', number: number, name: ''), isTrue);
+      expect(customerMatches('0252', number: number, name: ''), isTrue);
+    });
+
+    test('spaces and dashes are ignored', () {
+      expect(customerMatches('0717 102 026', number: number, name: ''), isTrue);
+      expect(customerMatches('0717-102026', number: number, name: ''), isTrue);
+    });
+
+    test('a name also matches, and an empty query matches everything', () {
+      expect(customerMatches('hodan', number: number, name: 'Hodan Ali'), isTrue);
+      expect(customerMatches('', number: number, name: ''), isTrue);
+      expect(customerMatches('999', number: number, name: 'Hodan'), isFalse);
+    });
+  });
+
   group('money', () {
     test('always two decimals and thousands separators', () {
       expect(money(6), '\$6.00');

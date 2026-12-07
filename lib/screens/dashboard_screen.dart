@@ -1,6 +1,7 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
+import '../spacing.dart';
 import '../goal.dart';
 import '../state.dart';
 import '../vouchers.dart';
@@ -44,6 +45,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final selectedAmount = month.byDay[_selectedDay] ?? 0;
     final selectedCount = month.byDayCount[_selectedDay] ?? 0;
 
+    // First read of the database: show the page's shape, not a page of zeros.
+    if (state.loading && state.vouchers.isEmpty) {
+      return const _DashboardSkeleton();
+    }
+
     return RefreshIndicator(
       color: AppColors.brand,
       onRefresh: () => state.refresh(),
@@ -77,12 +83,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           if (state.denied)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              padding: const EdgeInsets.fromLTRB(AppSpace.section, 0, 20, 16),
               child: _PermissionCard(onAllow: () => state.refresh()),
             ),
           if (state.error != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              padding: const EdgeInsets.fromLTRB(AppSpace.section, 0, 20, 16),
               child: _ErrorCard(
                 message: state.error!,
                 onRetry: () => state.refresh(),
@@ -90,13 +96,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
 
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
             child: _HeroCard(state: state, month: month),
           ),
           const SizedBox(height: 12),
 
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
             child: AnimatedBuilder(
               animation: widget.goal,
               builder: (context, _) => GoalCard(
@@ -109,7 +115,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(height: 22),
 
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            padding: const EdgeInsets.fromLTRB(AppSpace.section, 0, 20, 10),
             child: Row(
               children: [
                 Expanded(
@@ -137,9 +143,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
             child: CardSurface(
-              padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
+              padding: const EdgeInsets.fromLTRB(AppSpace.section, 16, 14, 12),
               child: Column(
                 children: [
                   DailyBarChart(
@@ -197,7 +203,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             onAction: widget.onOpenMonthly,
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
             child: CardSurface(
               padding: EdgeInsets.zero,
               child: state.vouchers.isEmpty
@@ -222,6 +228,76 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 16),
           _ScanFooter(state: state),
+        ],
+      ),
+    );
+  }
+}
+
+/// Home in grey while the first read of the database finishes.
+class _DashboardSkeleton extends StatelessWidget {
+  const _DashboardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Shimmer(
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: AppSpace.section),
+        children: [
+          const PageHeader(
+            eyebrow: 'E-vouchers',
+            title: 'Your e-vouchers',
+            subtitle: 'Received from the 913 SMS on this phone',
+          ),
+          const SizedBox(height: AppSpace.card),
+          // The red hero card, in neutral grey.
+          Padding(
+            padding: AppSpace.block,
+            child: Container(
+              height: 190,
+              padding: AppSpace.cardPadding,
+              decoration: BoxDecoration(
+                color: AppColors.line,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: const [
+                  SkeletonBox(width: 120, height: 22, radius: 8),
+                  Spacer(),
+                  SkeletonBox(width: 160, height: 40, radius: 8),
+                  SizedBox(height: AppSpace.card),
+                  SkeletonBox(width: 200, height: 26, radius: 6),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpace.card),
+          Padding(
+            padding: AppSpace.block,
+            child: const SkeletonCard(height: 110),
+          ),
+          const SizedBox(height: AppSpace.card),
+          Padding(
+            padding: AppSpace.block,
+            child: const SkeletonBox(width: 150, height: 14, radius: 4),
+          ),
+          const SizedBox(height: AppSpace.card),
+          Padding(
+            padding: AppSpace.block,
+            child: CardSurface(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  for (var i = 0; i < 4; i++) ...[
+                    if (i > 0) const Divider(height: 1),
+                    const SkeletonRow(),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -442,7 +518,7 @@ class _HeroCard extends StatelessWidget {
   Widget _divider() => Container(
         width: 1,
         height: 44,
-        margin: const EdgeInsets.symmetric(horizontal: 14),
+        margin: const EdgeInsets.symmetric(horizontal: AppSpace.section),
         color: Colors.white.withValues(alpha: .22),
       );
 
@@ -533,7 +609,7 @@ class _ScanFooter extends StatelessWidget {
     final checked = state.checkedAt;
     final time = checked == null ? 'not yet' : formatTime(checked);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -553,7 +629,7 @@ class _ScanFooter extends StatelessWidget {
           if (state.lastSync.unrecognised.isNotEmpty) ...[
             const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: AppSpace.cardPadding,
               decoration: BoxDecoration(
                 color: const Color(0xFFFFF7E6),
                 borderRadius: BorderRadius.circular(12),

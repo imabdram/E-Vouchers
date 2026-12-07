@@ -173,8 +173,155 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
-class CardSurface extends StatelessWidget {
-  const CardSurface({
+// =============================================================================
+// loading skeletons
+// =============================================================================
+
+/// A grey block in the shape of content that has not arrived yet.
+///
+/// The whole skeleton breathes together because [Shimmer] drives it through an
+/// inherited animation, so a screen of placeholders reads as "loading" instead
+/// of as a set of broken boxes.
+class SkeletonBox extends StatelessWidget {
+  const SkeletonBox({
+    super.key,
+    this.width,
+    required this.height,
+    this.radius = 8,
+    this.circle = false,
+  });
+
+  final double? width;
+  final double height;
+  final double radius;
+  final bool circle;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Shimmer.of(context);
+    final base = AppColors.line;
+    return Opacity(
+      opacity: t == null ? 1 : 0.55 + 0.45 * t,
+      child: Container(
+        width: circle ? height : width,
+        height: height,
+        decoration: BoxDecoration(
+          color: base,
+          shape: circle ? BoxShape.circle : BoxShape.rectangle,
+          borderRadius: circle ? null : BorderRadius.circular(radius),
+        ),
+      ),
+    );
+  }
+}
+
+/// Drives the pulse for every [SkeletonBox] below it.
+class Shimmer extends StatefulWidget {
+  const Shimmer({super.key, required this.child});
+
+  final Widget child;
+
+  /// 0 → 1 → 0 pulse, or null outside a [Shimmer].
+  static double? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_ShimmerScope>()?.value;
+
+  @override
+  State<Shimmer> createState() => _ShimmerState();
+}
+
+class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) =>
+          _ShimmerScope(value: _controller.value, child: child!),
+      child: widget.child,
+    );
+  }
+}
+
+class _ShimmerScope extends InheritedWidget {
+  const _ShimmerScope({required this.value, required super.child});
+
+  final double value;
+
+  @override
+  bool updateShouldNotify(_ShimmerScope oldWidget) => oldWidget.value != value;
+}
+
+/// A card-shaped placeholder: title line, a big number, a caption.
+class SkeletonCard extends StatelessWidget {
+  const SkeletonCard({super.key, this.height = 120});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return CardSurface(
+      child: SizedBox(
+        height: height,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SkeletonBox(width: 44, height: 44, radius: 12),
+            const Spacer(),
+            const SkeletonBox(width: 110, height: 22, radius: 6),
+            const SizedBox(height: 8),
+            const SkeletonBox(width: 70, height: 11, radius: 4),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A list-row placeholder.
+class SkeletonRow extends StatelessWidget {
+  const SkeletonRow({super.key, this.subtitle = true});
+
+  final bool subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          const SkeletonBox(height: 34, width: 34, radius: 10),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SkeletonBox(width: 130, height: 12, radius: 4),
+                if (subtitle) ...[
+                  const SizedBox(height: 6),
+                  const SkeletonBox(width: 80, height: 9, radius: 4),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          const SkeletonBox(width: 46, height: 14, radius: 4),
+        ],
+      ),
+    );
+  }
+}
+
+class CardSurface extends StatelessWidget {  const CardSurface({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),

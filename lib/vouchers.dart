@@ -708,6 +708,28 @@ class CustomerStat {
   String get key => number.isEmpty ? 'unknown' : number;
 }
 
+/// True when [number] or [name] matches what the user typed.
+///
+/// Numbers are compared on digits only and with a leading 0 ignored, so
+/// "0717102026", "717102026" and "252717102026" all find the same customer.
+bool customerMatches(String query, {required String number, required String name}) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return true;
+
+  if (name.toLowerCase().contains(q)) return true;
+
+  final typed = q.replaceAll(RegExp(r'[^0-9]'), '');
+  if (typed.isEmpty) return false;
+  final trimmed = typed.startsWith('0') ? typed.substring(1) : typed;
+
+  final digits = number.replaceAll(RegExp(r'[^0-9]'), '');
+  // Countries differ by a national 0 and a 252 prefix, so compare the tail.
+  final tail = typed.length > 9 ? typed.substring(typed.length - 9) : typed;
+  return digits.contains(typed) ||
+      digits.contains(trimmed) ||
+      digits.endsWith(tail);
+}
+
 /// Everything one month of the Customers tab needs.
 class CustomerReport {
   final int year;

@@ -193,6 +193,71 @@ void main() {
     expect(find.textContaining('Past month'), findsOneWidget);
   });
 
+  testWidgets('customer search ignores a leading zero', (tester) async {
+    final now = DateTime.now();
+    final state = AppState()
+      ..loading = false
+      ..vouchers = const []
+      ..sales = [
+        Sale(messageId: 'a', amount: 5, occurredAt: now, customer: '717102026'),
+        Sale(
+          messageId: 'b',
+          amount: 7,
+          occurredAt: now,
+          customer: '717999999',
+          transactionId: 'T2',
+        ),
+      ];
+    final names = CustomerNames(userId: 'test-user');
+    addTearDown(names.dispose);
+    await pumpScreen(tester, CustomersScreen(state: state, names: names));
+
+    final search = find.byType(TextField);
+    expect(search, findsOneWidget);
+
+    // Type with the leading 0 the operator uses on the phone.
+    await tester.enterText(search, '0717102026');
+    await tester.pump();
+    await tester.pump();
+
+    // The filter runs on what the box holds, not on a stale value.
+    expect(tester.widget<TextField>(search).controller?.text, '0717102026');
+    expect(find.text('717999999'), findsNothing);
+    expect(find.textContaining('avg \$5.00'), findsOneWidget);
+  });
+
+  testWidgets('long-press a row renames in place', (tester) async {
+    final now = DateTime.now();
+    final state = AppState()
+      ..loading = false
+      ..vouchers = const []
+      ..sales = [
+        Sale(
+          messageId: 'a',
+          amount: 5,
+          occurredAt: now,
+          customer: '717102026',
+          transactionId: 'L1',
+        ),
+      ];
+    final names = CustomerNames(userId: 'test-user');
+    addTearDown(names.dispose);
+    await pumpScreen(tester, CustomersScreen(state: state, names: names));
+
+    // Long-press the row itself, not its duplicate in the #1 card.
+    await tester.longPress(find.text('1 sale - avg \$5.00'));
+    await tester.pumpAndSettle();
+
+    // A small dialog, not the full customer sheet.
+    expect(find.text('Customer name'), findsOneWidget);
+    expect(find.text('NET SALES'), findsNothing);
+
+    await tester.enterText(find.byType(TextField).last, 'Hodan');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hodan'), findsWidgets);
+  });
+
   testWidgets('customers paging shows 10 then more', (tester) async {
     final now = DateTime.now();
     final state = AppState()

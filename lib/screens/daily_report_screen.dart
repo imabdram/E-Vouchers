@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
+import '../spacing.dart';
 import '../state.dart';
 import '../vouchers.dart';
 import '../widgets.dart';
@@ -94,7 +95,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
         ),
         const SizedBox(height: 16),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             decoration: BoxDecoration(
@@ -147,7 +148,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
         ),
         const SizedBox(height: 12),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: _WeekStrip(
             selected: _day,
             state: widget.state,
@@ -156,7 +157,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
         ),
         const SizedBox(height: 16),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: Row(
             children: [
               Expanded(
@@ -191,7 +192,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
           caption: '${vouchers.length} received on this day',
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: CardSurface(
             padding: EdgeInsets.zero,
             child: vouchers.isEmpty
@@ -337,7 +338,7 @@ class _MiniStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: AppSpace.cardPadding,
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
