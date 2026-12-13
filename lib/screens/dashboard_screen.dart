@@ -99,6 +99,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
             child: _HeroCard(state: state, month: month),
           ),
+          const SizedBox(height: AppSpace.card),
+
+          // Money in is not money out: the two are shown side by side so the
+          // seller never reads a sale as a voucher.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: MetricTile(
+                    label: 'Vouchers today',
+                    value: money(state.todayTotal),
+                    caption: '${state.todayCount} received',
+                    icon: Icons.download_rounded,
+                    color: AppColors.green,
+                    semanticsLabel: 'E-vouchers received today, '
+                        '${money(state.todayTotal)}, ${state.todayCount} received',
+                  ),
+                ),
+                const SizedBox(width: AppSpace.tight),
+                Expanded(
+                  child: MetricTile(
+                    label: 'Sales today',
+                    value: money(state.todaySalesFigures.net),
+                    caption: '${state.todaySalesFigures.count} airtime sold',
+                    icon: Icons.upload_rounded,
+                    color: AppColors.violet,
+                    semanticsLabel: 'Airtime sales today, net of reversals, '
+                        '${money(state.todaySalesFigures.net)}, '
+                        '${state.todaySalesFigures.count} sales',
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 12),
 
           Padding(

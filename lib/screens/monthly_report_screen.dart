@@ -66,6 +66,9 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
   Widget build(BuildContext context) {
     final report = widget.state.reportFor(_month.year, _month.month);
     final selectedAmount = report.byDay[_selectedDay] ?? 0;
+    // Airtime sold this month, net of reversals. Kept on its own line from the
+    // e-vouchers so the two kinds of money never look alike.
+    final sales = widget.state.salesForMonth(_month.year, _month.month);
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
@@ -97,7 +100,7 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpace.card),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: _MonthSwitcher(
@@ -106,7 +109,15 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
             onNext: _isCurrentMonth ? null : () => _shiftMonth(1),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpace.card),
+
+        // Two labelled groups: money received, then money sold.
+        const _GroupLabel(
+          icon: Icons.download_rounded,
+          text: 'E-vouchers received',
+          color: AppColors.green,
+        ),
+        const SizedBox(height: AppSpace.tight),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: Row(
@@ -116,24 +127,24 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
                   label: 'Total',
                   value: money(report.total),
                   caption: 'this month',
-                  icon: Icons.payments_outlined,
-                  color: AppColors.brand,
+                  icon: Icons.receipt_long_outlined,
+                  color: AppColors.green,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: AppSpace.tight),
               Expanded(
                 child: StatCard(
                   label: 'Vouchers',
                   value: '${report.count}',
                   caption: 'received',
-                  icon: Icons.receipt_long_outlined,
+                  icon: Icons.inbox_outlined,
                   color: AppColors.violet,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: AppSpace.tight),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: Row(
@@ -147,7 +158,7 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
                   color: AppColors.green,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: AppSpace.tight),
               Expanded(
                 child: StatCard(
                   label: 'Average / voucher',
@@ -155,6 +166,46 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
                   caption: 'per voucher',
                   icon: Icons.stacked_line_chart_rounded,
                   color: AppColors.gold,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpace.card),
+
+        const _GroupLabel(
+          icon: Icons.upload_rounded,
+          text: 'Airtime sold to customers',
+          color: AppColors.brand,
+        ),
+        const SizedBox(height: AppSpace.tight),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
+          child: Row(
+            children: [
+              Expanded(
+                child: MetricTile(
+                  label: 'Total sales',
+                  value: money(sales.net),
+                  caption: 'net of reversals',
+                  icon: Icons.payments_outlined,
+                  color: AppColors.brand,
+                  semanticsLabel: 'Airtime sales this month, net of reversals, '
+                      '${money(sales.net)}',
+                ),
+              ),
+              const SizedBox(width: AppSpace.tight),
+              Expanded(
+                child: MetricTile(
+                  label: 'Sales',
+                  value: '${sales.count}',
+                  caption: sales.reversalCount > 0
+                      ? '${sales.reversalCount} reversed · ${money(sales.reversalTotal)}'
+                      : 'no reversals',
+                  icon: Icons.storefront_outlined,
+                  color: AppColors.gold,
+                  semanticsLabel: 'Airtime sales this month, ${sales.count} sales'
+                      '${sales.reversalCount > 0 ? ', ${sales.reversalCount} reversed' : ''}',
                 ),
               ),
             ],
@@ -303,6 +354,41 @@ class _MonthSwitcher extends StatelessWidget {
             color: onNext == null
                 ? AppColors.muted.withValues(alpha: .35)
                 : AppColors.ink,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A caption that names which kind of money the cards below it show.
+class _GroupLabel extends StatelessWidget {
+  const _GroupLabel({
+    required this.icon,
+    required this.text,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
+      child: Row(
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 6),
+          Text(
+            text,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              letterSpacing: .3,
+              color: AppColors.inkSoft,
+            ),
           ),
         ],
       ),

@@ -129,6 +129,8 @@ class AppState extends ChangeNotifier {
     _vouchersByDay.clear();
     _customerReports.clear();
     _monthTotals.clear();
+    _salesByDay.clear();
+    _salesByMonth.clear();
   }
 
   Future<void> _loadLocal() async {
@@ -190,6 +192,31 @@ class AppState extends ChangeNotifier {
     _monthTotals[key] = sum;
     return sum;
   }
+
+  // ------------------------------------------------------- airtime sales
+  //
+  // Sales are money sent OUT to customers, net of reversals - not the
+  // e-vouchers received. Home, Daily and Monthly show these next to the
+  // voucher figures, so the two are memoised separately.
+
+  final Map<int, SalesTotals> _salesByDay = {};
+  final Map<int, SalesTotals> _salesByMonth = {};
+
+  /// Net sales on [day], memoised per data load.
+  SalesTotals salesForDay(DateTime day) {
+    final key = day.year * 10000 + day.month * 100 + day.day;
+    return _salesByDay.putIfAbsent(key, () => buildDaySales(sales, day));
+  }
+
+  /// Net sales in [year]/[month], memoised per data load.
+  SalesTotals salesForMonth(int year, int month) {
+    final key = year * 12 + month;
+    return _salesByMonth.putIfAbsent(
+        key, () => buildMonthSales(sales, year, month));
+  }
+
+  /// Today's net sales: what the dashboard labels "Sales today".
+  SalesTotals get todaySalesFigures => salesForDay(now);
 
   final Map<int, CustomerReport> _customerReports = {};
 

@@ -720,15 +720,27 @@ bool customerMatches(String query, {required String number, required String name
 
   final typed = q.replaceAll(RegExp(r'[^0-9]'), '');
   if (typed.isEmpty) return false;
-  final trimmed = typed.startsWith('0') ? typed.substring(1) : typed;
 
   final digits = number.replaceAll(RegExp(r'[^0-9]'), '');
-  // Countries differ by a national 0 and a 252 prefix, so compare the tail.
-  final tail = typed.length > 9 ? typed.substring(typed.length - 9) : typed;
-  return digits.contains(typed) ||
-      digits.contains(trimmed) ||
-      digits.endsWith(tail);
+  if (digits.isEmpty) return false;
+
+  // The national 0 is decorative: compare the significant digits.
+  final needle = _withoutNationalZero(typed);
+
+  // A full local number (9 digits) matches its tail, so 0717..., 717... and
+  // the 252-prefixed form all find the same customer.
+  if (needle.length >= 9) {
+    final tail = needle.substring(needle.length - 9);
+    return digits.endsWith(tail);
+  }
+  // Anything shorter must start the number. A plain "contains" let 00000 match
+  // any number ending in zeros, which turned "no such customer" into a hit.
+  return _withoutNationalZero(digits).startsWith(needle);
 }
+
+/// A leading national 0 is cosmetic: nobody searches for it deliberately.
+String _withoutNationalZero(String digits) =>
+    digits.length > 1 && digits.startsWith('0') ? digits.substring(1) : digits;
 
 /// Everything one month of the Customers tab needs.
 class CustomerReport {
@@ -974,7 +986,6 @@ CustomerReport buildCustomerReport(
     if (earlier == 0) {
       if (!reversed) {
         boughtOnce.add(stat);
-        if (isToday(stat.lastAt)) newToday += 1;
       }
     } else if (earlier >= 2 && !after && !reversed) {
       longGone.add(stat);
@@ -983,6 +994,22 @@ CustomerReport buildCustomerReport(
 
   boughtOnce.sort((a, b) => a.lastAt.compareTo(b.lastAt));
   longGone.sort((a, b) => a.lastAt.compareTo(b.lastAt));
+
+  // "New today" is the number of newcomers today, repeated buyers included:
+  // it answers "how many new people did I win today", while [boughtOnce] only
+  // ever holds customers with one visit, so the two can differ by design.
+  for (final stat in stats) {
+    // A sale that was reversed did not happen, so it is neither a visit nor a
+    // new customer.
+    if (stat.reversedCount > 0 && stat.count == 1) continue;
+    if (!isToday(stat.lastAt)) continue;
+    final earlier = all.any((sale) =>
+        !sale.reversed &&
+        sale.customerKey == stat.key &&
+        sale.occurredAt.isBefore(stat.lastAt) &&
+        sale.occurredAt.isAfter(stat.lastAt.subtract(lookback)));
+    if (!earlier) newToday += 1;
+  }
 
   return CustomerReport(
     year: year,
@@ -1002,6 +1029,144 @@ CustomerReport buildCustomerReport(
     byFrequency: byFrequency,
     boughtOnce: boughtOnce,
     longGone: longGone,
+  );
+}
+
+// =============================================================================
+// airtime sales totals (net of reversals)
+// =============================================================================
+
+/// One day's or one month's airtime sales, already netted against reversals.
+///
+/// The distinction the app must never blur: **E-vouchers** are money received
+/// into the seller's EVC wallet, while **sales** are airtime sold out to
+/// customers. A reversal gives money back to the seller, so it is subtracted
+/// from the sale it cancels - but only from the period that sold it, so a month
+/// never reports a sale it did not make.
+class SalesTotals {
+  /// Net amount: sales minus the part reversed.
+  final double net;
+
+  /// Sales made in the period (each counted once).
+  final int count;
+
+  /// Reversals received in the period, whatever period the sale was made.
+  final double reversalTotal;
+  final int reversalCount;
+
+  const SalesTotals({
+    this.net = 0,
+    this.count = 0,
+    this.reversalTotal = 0,
+    this.reversalCount = 0,
+  });
+
+  static const empty = SalesTotals();
+
+  bool get isEmpty => count == 0 && reversalCount == 0;
+
+  /// Gross sales before reversals.
+  double get gross => net + reversalTotal;
+
+  /// The part of [reversalTotal] that cancels sales of this period.
+  double get nettingReversals => gross - net;
+
+  SalesTotals operator +(SalesTotals other) => SalesTotals(
+        net: net + other.net,
+        count: count + other.count,
+        reversalTotal: reversalTotal + other.reversalTotal,
+        reversalCount: reversalCount + other.reversalCount,
+      );
+}
+
+/// Sales made on [day], net of the reversals that cancel them.
+SalesTotals buildDaySales(Iterable<Sale> all, DateTime day) {
+  final sales = <Sale>[];
+  final reversalTotalByOriginal = <String, double>{};
+  final reversalBySaleId = <String, List<Sale>>{};
+
+  for (final sale in all) {
+    if (sale.reversed) {
+      if (sale.transactionId.isNotEmpty) {
+        reversalBySaleId.putIfAbsent(sale.transactionId, () => []).add(sale);
+      }
+    } else if (sameDay(sale.occurredAt, day)) {
+      sales.add(sale);
+    }
+  }
+
+  var net = 0.0;
+  var reversalTotal = 0.0;
+  var reversalCount = 0;
+
+  for (final sale in sales) {
+    net += sale.amount;
+    for (final reversal in reversalBySaleId[sale.transactionId] ?? const <Sale>[]) {
+      net -= reversal.amount;
+      reversalTotalByOriginal[reversal.transactionId] =
+          (reversalTotalByOriginal[reversal.transactionId] ?? 0) + reversal.amount;
+    }
+  }
+
+  // Every reversal received on the day, whether or not its sale is in view.
+  for (final list in reversalBySaleId.values) {
+    for (final reversal in list) {
+      if (sameDay(reversal.occurredAt, day)) {
+        reversalTotal += reversal.amount;
+        reversalCount += 1;
+      }
+    }
+  }
+
+  return SalesTotals(
+    net: net,
+    count: sales.length,
+    reversalTotal: reversalTotal,
+    reversalCount: reversalCount,
+  );
+}
+
+/// Sales made in [year]/[month], net of the reversals that cancel them.
+SalesTotals buildMonthSales(Iterable<Sale> all, int year, int month) {
+  bool inMonth(DateTime at) => at.year == year && at.month == month;
+
+  final sales = <Sale>[];
+  final reversalBySaleId = <String, List<Sale>>{};
+
+  for (final sale in all) {
+    if (sale.reversed) {
+      if (sale.transactionId.isNotEmpty) {
+        reversalBySaleId.putIfAbsent(sale.transactionId, () => []).add(sale);
+      }
+    } else if (inMonth(sale.occurredAt)) {
+      sales.add(sale);
+    }
+  }
+
+  var net = 0.0;
+  for (final sale in sales) {
+    net += sale.amount;
+    for (final reversal in reversalBySaleId[sale.transactionId] ?? const <Sale>[]) {
+      net -= reversal.amount;
+    }
+  }
+
+  var reversalTotal = 0.0;
+  var reversalCount = 0;
+  for (final list in reversalBySaleId.values) {
+    for (final reversal in list) {
+      if (inMonth(reversal.occurredAt)) {
+        reversalTotal += reversal.amount;
+        reversalCount += 1;
+      }
+    }
+  }
+
+  return SalesTotals(
+    net: net,
+    count: sales.length,
+    reversalTotal: reversalTotal,
+    reversalCount: reversalCount,
   );
 }
 

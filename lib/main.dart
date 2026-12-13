@@ -9,7 +9,7 @@ import 'goal.dart';
 import 'instrumented_tab.dart';
 import 'login_screen.dart';
 import 'screens/app_menu_drawer.dart';
-import 'screens/customers_screen.dart';
+import 'screens/customers/customers_screen.dart';
 import 'screens/daily_report_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/monthly_report_screen.dart';

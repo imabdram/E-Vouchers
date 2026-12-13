@@ -5,7 +5,7 @@ import 'package:icc_record_scanner/app_theme.dart';
 import 'package:icc_record_scanner/customer_names.dart';
 import 'package:icc_record_scanner/goal.dart';
 import 'package:icc_record_scanner/screens/app_menu_drawer.dart';
-import 'package:icc_record_scanner/screens/customers_screen.dart';
+import 'package:icc_record_scanner/screens/customers/customers_screen.dart';
 import 'package:icc_record_scanner/screens/daily_report_screen.dart';
 import 'package:icc_record_scanner/screens/dashboard_screen.dart';
 import 'package:icc_record_scanner/screens/monthly_report_screen.dart';
@@ -122,20 +122,54 @@ void main() {
     // Average per voucher was removed, average per day kept.
     expect(find.text('AVG / VOUCHER'), findsNothing);
     expect(find.text('Set a monthly goal'), findsOneWidget);
-    expect(find.textContaining('Top customer'), findsNothing);
-    expect(find.textContaining('Customers'), findsNothing);
+
+    // Money in and money out are shown as two differently named tiles.
+    expect(find.text('Vouchers today'), findsOneWidget);
+    expect(find.text('Sales today'), findsOneWidget);
   });
 
-  testWidgets('daily report renders transactions for the day', (tester) async {
+  testWidgets('daily report shows vouchers and sales side by side', (tester) async {
     await pumpScreen(tester, DailyReportScreen(state: buildState()));
     expect(find.text('DAILY REPORT'), findsOneWidget);
-    expect(find.text('TOTAL'), findsOneWidget);
+    // The day's two kinds of money, clearly labelled.
+    expect(find.text('E-vouchers'), findsOneWidget);
+    expect(find.text('Sales'), findsOneWidget);
     expect(find.text('Transactions'), findsOneWidget);
+  });
+
+  testWidgets('daily report updates the sales figure with the date', (tester) async {
+    final now = DateTime.now();
+    final yesterday = now.subtract(const Duration(days: 1));
+    final state = AppState()
+      ..loading = false
+      ..vouchers = const []
+      ..sales = [
+        Sale(
+          messageId: 'a',
+          amount: 42,
+          occurredAt: yesterday,
+          customer: '717000001',
+          transactionId: 'Y1',
+        ),
+      ];
+    await pumpScreen(tester, DailyReportScreen(state: state));
+    // Today has no sales.
+    expect(find.text('0 sold'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    await tester.pumpAndSettle();
+    // Yesterday's 42 does.
+    expect(find.text('1 sold'), findsOneWidget);
+    expect(find.textContaining('42.00'), findsWidgets);
   });
 
   testWidgets('monthly report renders totals, chart and senders', (tester) async {
     await pumpScreen(tester, MonthlyReportScreen(state: buildState()));
     expect(find.text('MONTHLY REPORT'), findsOneWidget);
+    // E-vouchers and airtime sales are two named groups.
+    expect(find.text('E-vouchers received'), findsOneWidget);
+    expect(find.text('Airtime sold to customers'), findsOneWidget);
+    expect(find.text('Total sales'), findsOneWidget);
     expect(find.text('Daily earnings'), findsOneWidget);
     // Senders replace the old daily breakdown list.
     await tester.scrollUntilVisible(find.text('Senders'), 400);
@@ -173,64 +207,51 @@ void main() {
     expect(find.textContaining('Offline edition'), findsWidgets);
   });
 
-  testWidgets('customers tab has the two rankings and month navigation', (tester) async {
+  testWidgets('customers has four flat views and month navigation', (tester) async {
     final state = buildState();
     final names = CustomerNames(userId: 'test-user');
     addTearDown(names.dispose);
     await pumpScreen(tester, CustomersScreen(state: state, names: names));
-    expect(find.text('CUSTOMERS'), findsOneWidget);
-    expect(find.text('Most frequent'), findsOneWidget);
-    expect(find.text('Most paid'), findsOneWidget);
 
-    // Switching pages keeps the month totals and the list.
-    await tester.tap(find.text('Most paid'));
+    expect(find.text('CUSTOMERS'), findsWidgets);
+    // One selector, four views, no second tab bar anywhere.
+    // Labels wrap over two lines on a narrow phone, so match the words.
+    expect(find.textContaining('Top\nPayers'), findsOneWidget);
+    expect(find.textContaining('Most\nFrequent'), findsOneWidget);
+    expect(find.text('New'), findsOneWidget);
+    expect(find.textContaining('Long\nGone'), findsOneWidget);
+
+    // The ranking view shows the month summary.
+    expect(find.text('NET SALES'), findsOneWidget);
+    expect(find.text('CUSTOMERS'), findsNWidgets(2));
+    await tester.tap(find.textContaining('Most\nFrequent'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('avg'), findsWidgets);
+    expect(find.text('NET SALES'), findsOneWidget);
 
-    // Previous month is reachable from the month pill.
+    // Month arrows move the month and back.
     await tester.tap(find.byTooltip('Previous month'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('Past month'), findsOneWidget);
     await tester.tap(find.byTooltip('Next month'));
     await tester.pumpAndSettle();
-    expect(find.text('Most frequent'), findsOneWidget);
+    expect(find.textContaining('This month'), findsOneWidget);
   });
 
-  testWidgets('bought once is its own page', (tester) async {
-    final now = DateTime.now();
-    final state = AppState()
-      ..loading = false
-      ..vouchers = const []
-      ..sales = [
-        Sale(
-          messageId: 'a',
-          amount: 5,
-          occurredAt: now.subtract(const Duration(days: 5)),
-          customer: '717000001',
-          transactionId: 'A1',
-        ),
-      ];
+  testWidgets('new and long gone explain their rule in readable text', (tester) async {
+    final state = buildState();
     final names = CustomerNames(userId: 'test-user');
     addTearDown(names.dispose);
     await pumpScreen(tester, CustomersScreen(state: state, names: names));
 
-    // Ranking page: totals and the ranking table, no buyer tabs.
-    final pageTab = find.descendant(
-      of: find.byType(Material).first,
-      matching: find.text('Bought once'),
-    );
-    expect(pageTab, findsOneWidget);
-    expect(find.text('Long gone'), findsNothing);
-
-    await tester.tap(pageTab);
+    await tester.tap(find.text('New'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('not in the 90 days before'), findsOneWidget);
+    // The summary card belongs to the ranking views only.
+    expect(find.text('NET SALES'), findsNothing);
 
-    // Buyer page: the two buyer tables, and the ranking table is gone.
-    expect(find.text('Long gone'), findsOneWidget);
-    expect(find.textContaining('first buy'), findsWidgets);
-
-    await tester.tap(find.text('Long gone'));
+    await tester.tap(find.textContaining('Long\nGone'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('never came back'), findsOneWidget);
+    expect(find.textContaining('then bought once this month'), findsOneWidget);
   });
 
   testWidgets('customer search ignores a leading zero', (tester) async {
@@ -255,18 +276,30 @@ void main() {
     final search = find.byType(TextField);
     expect(search, findsOneWidget);
 
-    // Type with the leading 0 the operator uses on the phone.
     await tester.enterText(search, '0717102026');
     await tester.pump();
     await tester.pump();
 
-    // The filter runs on what the box holds, not on a stale value.
-    expect(tester.widget<TextField>(search).controller?.text, '0717102026');
-    // The other customer's row is gone; the helper line under the box still
-    // mentions 0717102026, so match on the row rather than the bare number.
-    expect(find.text('1 sale - avg \$7.00'), findsNothing);
-    expect(find.text('1 sale - avg \$5.00'), findsOneWidget);
-    expect(find.textContaining('avg \$5.00'), findsOneWidget);
+    expect(find.text('717999999'), findsNothing);
+    expect(find.text('717102026'), findsWidgets);
+
+    // The clear button empties the box and the list comes back.
+    expect(find.byTooltip('Clear search'), findsOneWidget);
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.text('717999999'), findsWidgets);
+  });
+
+  testWidgets('customer search with no match explains itself', (tester) async {
+    final state = buildState();
+    final names = CustomerNames(userId: 'test-user');
+    addTearDown(names.dispose);
+    await pumpScreen(tester, CustomersScreen(state: state, names: names));
+
+    await tester.enterText(find.byType(TextField), '000000');
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('No customer matches'), findsOneWidget);
   });
 
   testWidgets('long-press a row renames in place', (tester) async {
@@ -287,13 +320,14 @@ void main() {
     addTearDown(names.dispose);
     await pumpScreen(tester, CustomersScreen(state: state, names: names));
 
-    // Long-press the row itself, not its duplicate in the #1 card.
-    await tester.longPress(find.text('1 sale - avg \$5.00'));
+    await tester.longPress(find.text('1 sale · avg \$5.00'));
     await tester.pumpAndSettle();
 
     // A small dialog, not the full customer sheet.
     expect(find.text('Customer name'), findsOneWidget);
-    expect(find.text('NET SALES'), findsNothing);
+    // The summary card says "NET SALES"; the sheet's own totals use other
+    // labels, so the absence of the sheet is checked by its buttons.
+    expect(find.text('Call'), findsNothing);
 
     await tester.enterText(find.byType(TextField).last, 'Hodan');
     await tester.tap(find.text('Save'));
@@ -301,50 +335,74 @@ void main() {
     expect(find.text('Hodan'), findsWidgets);
   });
 
-  testWidgets('customers paging shows 10 then more', (tester) async {
+  testWidgets('customer tile opens the detail sheet with Call and Rename', (tester) async {
     final now = DateTime.now();
     final state = AppState()
       ..loading = false
       ..vouchers = const []
       ..sales = [
-        for (var i = 0; i < 25; i++)
+        Sale(
+          messageId: 'a',
+          amount: 5,
+          occurredAt: now,
+          customer: '717102026',
+          transactionId: 'D1',
+        ),
+        Sale(
+          messageId: 'r',
+          amount: 5,
+          occurredAt: now.add(const Duration(minutes: 5)),
+          customer: '',
+          transactionId: 'D1',
+          reversed: true,
+        ),
+      ];
+    final names = CustomerNames(userId: 'test-user');
+    addTearDown(names.dispose);
+    await pumpScreen(tester, CustomersScreen(state: state, names: names));
+
+    // The first ranking row, scrolled into view by moving the page itself.
+    // The sale and its reversal net to zero, so the row reads avg $0.00.
+    await tester.tap(find.text('1 sale · avg \$0.00').hitTestable());
+    await tester.pumpAndSettle();
+
+    // Both primary actions are obvious buttons.
+    expect(find.text('Call'), findsOneWidget);
+    expect(find.text('Add name'), findsOneWidget);
+    // Both the page summary and the sheet show a NET SALES figure.
+    expect(find.text('NET SALES'), findsWidgets);
+    expect(find.text('REVERSALS'), findsOneWidget);
+    expect(find.text('Transactions'), findsOneWidget);
+    // The reversed row is labelled, not just coloured.
+    expect(find.text('Reversed'), findsOneWidget);
+  });
+
+  testWidgets('customers list is virtualised and pages by 40', (tester) async {
+    final now = DateTime.now();
+    final state = AppState()
+      ..loading = false
+      ..vouchers = const []
+      ..sales = [
+        for (var i = 0; i < 60; i++)
           Sale(
             messageId: 'p$i',
             amount: 1,
             occurredAt: now,
-            customer: '7170000${i.toString().padLeft(2, '0')}',
+            customer: '71700${i.toString().padLeft(4, '0')}',
+            transactionId: 'P$i',
           ),
       ];
     final names = CustomerNames(userId: 'test-user');
     addTearDown(names.dispose);
     await pumpScreen(tester, CustomersScreen(state: state, names: names));
 
-    // 25 customers exist; the screen shows at most 10 in its list at a time
-    // (the 11th number on screen is the highlighted #1 card, not a row).
-    final customerRow = find.textContaining(RegExp(r'^7170000\d\d$'));
-    int renderedNumbers() => customerRow.evaluate().toSet().length;
-
-    expect(renderedNumbers(), lessThanOrEqualTo(11));
-    expect(renderedNumbers(), lessThan(25), reason: 'the list pages, it does not render all 25');
-
-    // Scrolling to the end of the list reaches the buyer list section.
-    // The page tabs are always at the top of the page.
-    expect(find.text('Bought once'), findsOneWidget);
-    expect(find.text('Most paid'), findsOneWidget);
-  });
-
-  testWidgets('customer sheet opens from the list', (tester) async {
-    final state = buildState();
-    final names = CustomerNames(userId: 'test-user');
-    addTearDown(names.dispose);
-    await pumpScreen(tester, CustomersScreen(state: state, names: names));
-
-    // The first row of the list (rank "1") opens the sheet.
-    await tester.tap(find.text('1').first);
-    await tester.pumpAndSettle();
-    expect(find.text('NET SALES'), findsOneWidget);
-    expect(find.text('REVERSALS'), findsOneWidget);
-    expect(find.text('All transactions'), findsOneWidget);
+    // The first page is 40 of the 60 customers; the button sits under the rows.
+    final more = find.textContaining('Show 20 more');
+    for (var i = 0; i < 30 && more.evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(ListView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+    }
+    expect(more, findsOneWidget);
   });
 
   test('goal: per-day amount counts today plus the remaining days', () {

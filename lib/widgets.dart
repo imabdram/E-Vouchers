@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
+import 'spacing.dart';
 import 'vouchers.dart';
 
 const List<String> monthNames = [
@@ -686,6 +687,91 @@ class StatCard extends StatelessWidget {
             style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A labelled figure with a count, used to keep **E-vouchers** and **Airtime
+/// sales** side by side without the two ever being confused.
+///
+/// The tint is only decoration: the icon, the full label and the caption carry
+/// the meaning, so the tile still reads when colour is unavailable.
+class MetricTile extends StatelessWidget {
+  const MetricTile({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.caption,
+    required this.icon,
+    required this.color,
+    this.semanticsLabel,
+  });
+
+  final String label;
+  final String value;
+  final String caption;
+  final IconData icon;
+  final Color color;
+
+  /// Read out instead of the parts, e.g. "Sales today, $42.50, 7 sales".
+  final String? semanticsLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: semanticsLabel ?? '$label, $value, $caption',
+      container: true,
+      excludeSemantics: true,
+      child: Container(
+        padding: AppSpace.cardPadding,
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 15, color: color),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.inkSoft,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 20,
+                height: 1,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.4,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              caption,
+              maxLines: 2,
+              style: const TextStyle(fontSize: 12, height: 1.25, color: AppColors.muted),
+            ),
+          ],
+        ),
       ),
     );
   }

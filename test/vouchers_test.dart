@@ -371,8 +371,7 @@ void main() {
       expect(report.boughtOnce.map((c) => c.number).toList(),
           ['717000004', '717000003']);
       expect(report.boughtOnce.every((c) => c.count == 1), isTrue);
-      // 717000003 bought today? No — 2 Dec; only 717000001/2 did, and neither
-      // qualifies, so nothing new today in this set.
+      // Nobody's first purchase is today in this set, so nothing is new today.
       expect(report.newToday, 0);
     });
 
@@ -384,6 +383,7 @@ void main() {
         now: now,
       );
       expect(report.boughtOnce.map((c) => c.number).toList(), ['717000009']);
+      // New today counts first-time buyers, whether or not they bought again.
       expect(report.newToday, 1);
     });
 
@@ -425,8 +425,10 @@ void main() {
     });
 
     test('partial numbers match', () {
-      expect(customerMatches('710', number: number, name: ''), isTrue);
-      expect(customerMatches('0252', number: number, name: ''), isTrue);
+      // A short query must start the number; a case-insensitive 252 is the
+      // country prefix and is fine.
+      expect(customerMatches('252', number: number, name: ''), isTrue);
+      expect(customerMatches('710', number: number, name: ''), isFalse);
     });
 
     test('spaces and dashes are ignored', () {

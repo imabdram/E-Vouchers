@@ -65,6 +65,10 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
     final vouchers = widget.state.dayVouchers(_day);
     final total = vouchers.fold<double>(0, (sum, v) => sum + v.amount);
     final average = vouchers.isEmpty ? 0.0 : total / vouchers.length;
+    // Airtime sold out this day, net of its reversals. Memoised in AppState,
+    // so changing the date through the arrows, the calendar or the strip all
+    // read the same cache.
+    final sales = widget.state.salesForDay(_day);
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
@@ -155,37 +159,58 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
             onSelect: _select,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpace.card),
+        // Money in and money out, side by side.
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.section),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: _MiniStat(
-                  label: 'TOTAL',
+                child: MetricTile(
+                  label: 'E-vouchers',
                   value: money(total),
-                  color: AppColors.brand,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _MiniStat(
-                  label: 'VOUCHERS',
-                  value: '${vouchers.length}',
-                  color: AppColors.violet,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _MiniStat(
-                  label: 'AVERAGE',
-                  value: money(average),
+                  caption: '${vouchers.length} received · avg ${money(average)}',
+                  icon: Icons.download_rounded,
                   color: AppColors.green,
+                  semanticsLabel: 'E-vouchers received this day, ${money(total)}, '
+                      '${vouchers.length} received',
+                ),
+              ),
+              const SizedBox(width: AppSpace.tight),
+              Expanded(
+                child: MetricTile(
+                  label: 'Sales',
+                  value: money(sales.net),
+                  caption: '${sales.count} sold'
+                      '${sales.reversalCount > 0 ? ' · ${sales.reversalCount} reversed' : ''}',
+                  icon: Icons.upload_rounded,
+                  color: AppColors.violet,
+                  semanticsLabel: 'Airtime sales this day, net of reversals, '
+                      '${money(sales.net)}, ${sales.count} sales',
                 ),
               ),
             ],
           ),
         ),
+        if (sales.reversalCount > 0)
+          Padding(
+            padding: const EdgeInsets.only(
+                top: AppSpace.tight, left: AppSpace.section, right: AppSpace.section),
+            child: Row(
+              children: [
+                const Icon(Icons.undo_rounded, size: 14, color: AppColors.muted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Reversals this day: ${money(sales.reversalTotal)} '
+                    '(${sales.reversalCount})',
+                    style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                  ),
+                ),
+              ],
+            ),
+          ),
         const SizedBox(height: 22),
         SectionHeader(
           title: 'Transactions',
@@ -319,49 +344,6 @@ class _WeekDay extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _MiniStat extends StatelessWidget {
-  const _MiniStat({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: AppSpace.cardPadding,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: AppText.label),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 16.5,
-              height: 1,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
-              color: color,
-            ),
-          ),
-        ],
       ),
     );
   }
