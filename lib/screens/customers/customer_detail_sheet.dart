@@ -124,7 +124,7 @@ class _CustomerDetailSheetState extends State<CustomerDetailSheet> {
                 return Container(
                   margin: EdgeInsets.only(top: entryIndex == 0 ? 10 : 8),
                   decoration: BoxDecoration(
-                    color: entry.isReversed ? AppColors.brandSoft : AppColors.bg,
+                    color: AppColors.bg,
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: _EntryRow(entry: entry),
@@ -262,8 +262,8 @@ class _Totals extends StatelessWidget {
         Expanded(
           child: _Box(
             label: 'REVERSALS',
-            value: reversalCount == 0 ? 'None' : '-${money(reversed)}',
-            color: reversalCount == 0 ? AppColors.muted : AppColors.brand,
+            value: reversalCount == 0 ? 'None' : money(reversed),
+            color: reversalCount == 0 ? AppColors.muted : AppColors.inkSoft,
           ),
         ),
       ],
@@ -334,7 +334,7 @@ class _EntryRow extends StatelessWidget {
           Icon(
             reversed ? Icons.undo_rounded : Icons.check_circle_outline_rounded,
             size: 18,
-            color: reversed ? AppColors.brand : AppColors.green,
+            color: reversed ? AppColors.inkSoft : AppColors.green,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -348,11 +348,11 @@ class _EntryRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 if (reversed)
                   const Text(
-                    'Reversed',
+                    'Reversed - money given back',
                     style: TextStyle(
                       fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.brand,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.muted,
                     ),
                   )
                 else if (entry.sale.transactionId.isNotEmpty)
@@ -373,7 +373,7 @@ class _EntryRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w800,
-                  color: reversed ? AppColors.brand : AppColors.ink,
+                  color: AppColors.ink,
                 ),
               ),
               if (reversed)

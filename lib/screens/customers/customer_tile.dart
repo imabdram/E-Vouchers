@@ -35,7 +35,7 @@ class CustomerTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
-  /// 1-based position on a ranking view, or null for a plain list.
+  /// 1-based position in the list. Every list is numbered.
   final int? rank;
 
   /// 0..1 share of the top customer, drawn as a thin bar under the name.
@@ -60,7 +60,7 @@ class CustomerTile extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                _Badge(rank: rank, isTop: isTop, name: stat.label),
+                _Badge(rank: rank ?? 1, isTop: isTop),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -140,25 +140,27 @@ class CustomerTile extends StatelessWidget {
   }
 }
 
-/// Rank number for ranking views, first initial for the New / Long gone ones.
+/// Position badge for every list, ranking or not.
+///
+/// New and Long Gone used to fall back to the customer's initial, and since
+/// every number starts with 7 the whole list read "7" - useless. They now get
+/// the same numbered position as the rankings.
 class _Badge extends StatelessWidget {
-  const _Badge({required this.rank, required this.isTop, required this.name});
+  const _Badge({required this.rank, required this.isTop});
 
-  final int? rank;
+  final int rank;
   final bool isTop;
-  final String name;
 
   @override
   Widget build(BuildContext context) {
     final background = isTop ? AppColors.goldSoft : AppColors.bg;
-    final foreground = isTop ? AppColors.gold : AppColors.muted;
+    final foreground = isTop ? AppColors.gold : AppColors.inkSoft;
 
-    final label = rank?.toString() ?? _initial(name);
     return Semantics(
-      label: rank != null ? 'Rank $rank' : 'Customer $name',
+      label: 'Number $rank',
       excludeSemantics: true,
       child: Container(
-        width: 34,
+        width: 38,
         height: 34,
         alignment: Alignment.center,
         decoration: BoxDecoration(
@@ -169,25 +171,16 @@ class _Badge extends StatelessWidget {
           ),
         ),
         child: Text(
-          label,
+          'Nº $rank',
           maxLines: 1,
           style: TextStyle(
-            fontSize: rank != null ? 13 : 14,
+            fontSize: 12,
             fontWeight: FontWeight.w800,
             color: foreground,
           ),
         ),
       ),
     );
-  }
-
-  static String _initial(String name) {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return '?';
-    // A number has no meaningful "initial": show its first digit instead of a
-    // stray character from a leading symbol.
-    final first = trimmed[0];
-    return first.toUpperCase();
   }
 }
 

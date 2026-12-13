@@ -203,9 +203,11 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Reversals this day: ${money(sales.reversalTotal)} '
-                    '(${sales.reversalCount})',
-                    style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                    '${money(sales.reversalTotal)} credited back for '
+                    '${sales.reversalCount == 1 ? 'a sale that was undone' : 'sales that were undone'} '
+                    '- already taken out of Sales above',
+                    style: const TextStyle(
+                        fontSize: 12, height: 1.35, color: AppColors.muted),
                   ),
                 ),
               ],

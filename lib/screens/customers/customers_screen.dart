@@ -333,7 +333,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
     return CustomerTile(
       stat: stat,
-      rank: ranking ? index + 1 : null,
+      // Every list is numbered, so the position always comes from the index.
+      rank: index + 1,
       moneyText: money(stat.total),
       subtitle: subtitle,
       share: share,

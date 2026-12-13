@@ -61,33 +61,30 @@ class CustomerSummaryCard extends StatelessWidget {
             ],
           ),
           if (hasReversals) ...[
-            const SizedBox(height: AppSpace.card),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppColors.brandSoft,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.undo_rounded, size: 16, color: AppColors.brand),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Reversals · ${money(report.reversalTotal)}',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.brandDark,
-                      ),
+            const SizedBox(height: AppSpace.tight),
+            // Words first: this is a correction to the net figure above, not
+            // an alarm. No red, and it explains where the money went.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: Icon(Icons.undo_rounded, size: 14, color: AppColors.muted),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Less ${money(report.reversalTotal)} from '
+                    '${report.reversalCount == 1 ? '1 undone sale' : '${report.reversalCount} undone sales'}'
+                    ' already removed from net sales',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      height: 1.3,
+                      color: AppColors.muted,
                     ),
                   ),
-                  Text(
-                    '${report.reversalCount} · today ${money(report.todayReversalTotal)}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.brandDark),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         ],

@@ -373,8 +373,11 @@ void main() {
     expect(find.text('NET SALES'), findsWidgets);
     expect(find.text('REVERSALS'), findsOneWidget);
     expect(find.text('Transactions'), findsOneWidget);
-    // The reversed row is labelled, not just coloured.
-    expect(find.text('Reversed'), findsOneWidget);
+    // The reversed row is labelled in words, not just marked with a colour.
+    expect(find.textContaining('Reversed - money given back'), findsOneWidget);
+
+    // Every list numbers its rows, New and Long Gone included.
+    expect(find.text('Nº 1'), findsWidgets);
   });
 
   testWidgets('customers list is virtualised and pages by 40', (tester) async {
